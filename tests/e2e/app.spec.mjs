@@ -127,6 +127,9 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
     for (const p of [page, right]) await expect(p.getByRole('img', { name: 'Foto zur Frage' })).toHaveCount(author ? 0 : 1);
     if (!author) await expect(page.getByRole('img', { name: 'Foto zur Frage' })).toHaveJSProperty('naturalWidth', 192);
     await expect(right.getByRole('button', { name: 'Richtig' })).toBeDisabled();
+    // Auch mit Foto passen alle vier Antworten auf den großen Bildschirm, ohne zu scrollen.
+    await expect(right.getByRole('button', { name: 'Richtig' })).toBeEnabled();
+    await expect(page.locator('.stage-options .option').last()).toBeInViewport({ ratio: 1 });
     await right.getByRole('button', { name: 'Richtig' }).click();
     await expect(page.getByText('1 von 2 getippt')).toBeVisible();
     if (!round) {
