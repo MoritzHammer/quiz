@@ -56,6 +56,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await page.getByLabel('Kategorien').selectOption('1');
   await page.getByLabel('Fragen, die jeder schreibt').selectOption('1');
   await expect(page.getByLabel(/^Joker/)).toBeChecked();
+  await page.getByLabel('Überraschungen zwischendurch').selectOption('0');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -91,7 +92,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await expect(phones[0].getByRole('heading', { name: 'Kurz zuhören' })).toBeVisible();
   await expect(page.locator('.rule:visible')).toContainText('Denkt euch was aus');
   await check(page, 'Erklärung');
-  for (const title of ['Tippt am Handy', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Bis zum Schluss']) {
+  for (const title of ['Tippt am Handy', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Rechnet mit allem']) {
     await page.getByRole('button', { name: 'Weiter' }).click();
     await expect(page.locator('.rule:visible')).toHaveCount(1);
     await expect(page.locator('.rule:visible')).toContainText(title);
@@ -301,4 +302,111 @@ test('Fragen schon vor dem Abend schreiben, am Abend mit demselben Handy weiter'
   await page.request.delete('/api/spiel');
   expect(errors).toEqual([]);
   await phone.context().close();
+});
+
+test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  // Läuft der Test allein, ist die Einrichtung noch offen.
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  // Surprises 1 heißt: Nach der zweiten Frage kommt sicher etwas, ohne Ereignisse also ein Duell.
+  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, surprises: 1, events: false, prizes: false, losers: 1 } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const names = ['Anna', 'Ben', 'Cem'];
+  const phones = [];
+  for (const name of names) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+  }
+  const check = async (p, where) => {
+    await p.mouse.move(0, 0);
+    await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    expect({ [where]: await designProblems(p) }).toEqual({ [where]: [] });
+  };
+  const next = (name = 'Weiter') => page.getByRole('button', { name, exact: true }).click();
+  await expect(page.getByText('3 dabei')).toBeVisible();
+  await next('Spiel starten');
+  for (let i = 0; i < 12 && await phones[0].getByLabel('Deine Frage').count() === 0; i++) {
+    const before = await page.locator('[data-body]').innerHTML();
+    await next();
+    await expect.poll(() => page.locator('[data-body]').innerHTML()).not.toBe(before);
+    await phones[0].waitForTimeout(200);
+  }
+  for (const [i, phone] of phones.entries()) {
+    await phone.getByRole('button', { name: 'Zahl schätzen' }).click();
+    await phone.getByLabel('Deine Frage').fill(`${names[i]} fragt: Wie weit bin ich gewandert?`);
+    await phone.getByLabel('Zahl', { exact: true }).fill('1200');
+    await phone.getByLabel(/^Einheit/).fill('Kilometer');
+    if (!i) await check(phone, 'Schätzfrage schreiben');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await phone.getByLabel(/^Wahrheit:/).fill('Wahrheit');
+    await phone.getByLabel(/^Pflicht:/).fill('Pflicht');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+  }
+  await expect(page.getByText('3 von 3')).toBeVisible();
+  await next('Spielphase starten');
+  await next('Los geht es');
+  for (let round = 0; round < 3; round++) {
+    const title = page.locator('.stage-question');
+    await expect(title).toBeVisible();
+    const by = (await title.innerText()).split(' ')[0];
+    const [near, far] = names.filter((n) => n !== by).map((n) => phones[names.indexOf(n)]);
+    for (const [phone, value] of [[near, '1100'], [far, '5']]) {
+      await phone.getByLabel(/^Deine Zahl/).fill(value);
+      if (!round && phone === near) { await check(page, 'Schätzfrage'); await check(phone, 'Schätzen'); }
+      await phone.getByRole('button', { name: 'Abschicken' }).click();
+    }
+    await expect(page.getByRole('heading', { name: '1.200 Kilometer' })).toBeVisible();
+    await expect(page.getByText('mit 1.100 Kilometer')).toBeVisible();
+    await expect(near.getByRole('heading', { name: 'Am nächsten dran' })).toBeVisible();
+    await expect(far.getByRole('heading', { name: '1.195 Kilometer daneben' })).toBeVisible();
+    if (!round) { await check(page, 'Schätzung'); await check(near, 'Am nächsten'); await check(far, 'Daneben'); }
+    await next();
+    await expect(page.getByRole('heading', { name: /^Trinkt |^Kleine Aufgabe$/ })).toBeVisible();
+    if (!round) await check(page, 'Prost');
+    await next();
+    if (round !== 1) continue;
+    await expect(page.getByRole('heading', { name: 'Duell' })).toBeVisible();
+    await check(page, 'Duell');
+    await next('Los geht es');
+    const racers = [];
+    for (const phone of phones) if (await phone.locator('[data-tap]').waitFor({ timeout: 2000 }).then(() => true, () => false)) racers.push(phone);
+    expect(racers).toHaveLength(2);
+    const [fast, slow] = racers;
+    await check(fast, 'Tippen im Duell');
+    await expect(fast.locator('[data-tap]')).toBeEnabled({ timeout: 6000 });
+    for (let i = 0; i < 6; i++) await fast.locator('[data-tap]').tap();
+    await expect(page.locator('[data-taps]').filter({ hasText: /^6$/ })).toHaveCount(1);
+    await expect(fast.getByRole('heading', { name: 'Gewonnen' })).toBeVisible({ timeout: 12_000 });
+    await expect(slow.getByRole('heading', { name: 'Verloren' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /gewinnt das Duell$/ })).toBeVisible();
+    await check(page, 'Duellende');
+    await check(slow, 'Duell verloren');
+    await next();
+  }
+  await expect(page.getByRole('heading', { name: / gewinnt!$| gewinnen!$/ })).toBeVisible({ timeout: 15_000 });
+  await phones[0].getByRole('link', { name: 'Rückblick ansehen' }).click();
+  await expect(phones[0].getByRole('heading', { name: 'Unser Silvesterquiz' })).toBeVisible();
+  await expect(phones[0].locator('ol .list-row')).toHaveCount(3);
+  await expect(phones[0].getByText('1.200 Kilometer').first()).toBeVisible();
+  await check(phones[0], 'Rückblick');
+  // Wer den Link hat, braucht keine Anmeldung und kein Handy aus dem Spiel. Gelöscht ist er weg.
+  const link = phones[0].url();
+  await page.request.delete('/api/spiel');
+  await page.goto('/#/');
+  await page.reload();
+  await page.getByRole('button', { name: /^Rückblick vom / }).first().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByRole('button', { name: /^Rückblick vom / })).toHaveCount(1);
+  await phones[1].goto('about:blank');
+  await phones[1].goto(link);
+  await expect(phones[1].getByRole('heading', { name: 'Kein Rückblick' })).toBeVisible();
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
 });

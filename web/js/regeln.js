@@ -30,16 +30,18 @@ function penalty(rules) {
   return `${text}${rest(rules)}` || 'Diesmal ohne Strafe.';
 }
 
+const hasSurprises = (rules) => rules.surprises > 0 && (rules.duels || rules.events);
+
 const steps = (rules) => [
   ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} mit vier Antworten, dazu eine Wahrheit und eine Pflicht.`],
-  ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.`],
+  ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.${rules.estimates ? ' Bei Schätzfragen zählt, wer am nächsten dran ist.' : ''}`],
   ['Wer falsch liegt, zahlt', penalty(rules)],
   ...(rules.losers ? [
     ['Wahrheit, Pflicht oder trinken', `Mitmachen bringt 200 Punkte. Wer kneift, trinkt ${sipsText(rules.sips)}. Ohne Alkohol gibt es stattdessen eine kleine Aufgabe.`],
     ...(rules.vote ? [['Die Gruppe urteilt', 'Alle stimmen am Handy ab, ob es geschafft ist. Wenn nicht, wird getrunken.']] : []),
     ...(rules.joker ? [['Ein Joker für jeden', 'Einmal am Abend darfst du deine Strafe an jemand anderen weitergeben.']] : []),
   ] : []),
-  ...(rules.finale ? [['Bis zum Schluss', 'Die letzte Frage zählt doppelt.']] : []),
+  ...(rules.finale || hasSurprises(rules) ? [['Rechnet mit allem', `${hasSurprises(rules) ? 'Zwischendurch gibt es Überraschungen. ' : ''}${rules.finale ? 'Die letzte Frage zählt doppelt.' : ''}`]] : []),
 ];
 
 /** single: ein Punkt nach dem anderen, der Knopf „Weiter“ blättert. */

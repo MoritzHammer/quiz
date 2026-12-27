@@ -30,3 +30,6 @@ svg.face { border-radius: 0; }
 .timer.is-ending .big-number { color: var(--red); }
 
 .photo { display: block; max-width: 100%; max-height: 40vh; border-radius: var(--radius-md); object-fit: contain; }
+
+/* Ein gelber Avatar auf dem gelben Siegerbalken bekommt einen Rand. */
+.is-first .face--yellow .face-head { stroke: var(--on-yellow); stroke-width: 2; }

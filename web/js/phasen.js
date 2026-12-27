@@ -11,7 +11,7 @@ const byId = (s, id) => s.players.find((p) => p.id === id);
 const faces = (s, ids) => ids.map((id) => byId(s, id)).filter(Boolean).map((p) => chip(p));
 const people = (s, ids) => html`<div class="people people--${ids.length > 8 ? 'many' : 'few'}">${faces(s, ids)}</div>`;
 const middle = (content) => html`<div class="stage-middle">${content}</div>`;
-const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zählt doppelt' : `${s.category.title}, Frage ${s.index + 1} von ${s.count}`}</p>`;
+const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zählt doppelt' : s.doubled ? 'Doppelte Strafe' : `${s.category.title}, Frage ${s.index + 1} von ${s.count}`}</p>`;
 
 /** Je Phase: page (einmal je Schritt), parts (was sich darin ändert), next (Text des Hauptknopfs), after (nach dem Zeichnen). */
 export const phases = {
@@ -47,7 +47,7 @@ export const phases = {
   frage: (s) => ({
     page: () => html`${crumb(s)}<div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="answered"></span></div>
-      <div class="stage-options" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`,
+      ${s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
     parts: { answered: html`${s.answered} von ${s.guessers} getippt` },
     next: 'Auflösen', quiet: true,
     after: (root) => {
@@ -56,6 +56,7 @@ export const phases = {
     },
   }),
   ergebnis: (s) => {
+    if (s.question.estimate) return estimated(s);
     const { correct, options, title, author } = s.question;
     const winner = s.winner && (byId(s, s.winner.id) ?? { name: s.winner.name, avatar: 0 });
     return {
@@ -80,20 +81,49 @@ export const phases = {
     return {
       more: choice?.kind,
       page: () => middle(choice ? html`${who}<p class="stage-choice stage-choice--${choice.kind}">${failed ? 'Nicht geschafft' : drink && !alcohol ? 'Kleine Aufgabe' : penaltyName[choice.kind]}</p>
-          <p class="stage-dare-text">${drink && alcohol ? `${sipsText(s.rules.sips)}. Prost!` : choice.text}</p><div class="stage-text" data-part="votes"></div>`
+          <p class="stage-dare-text">${drink && alcohol ? `${sipsText(s.sips)}. Prost!` : choice.text}</p><div class="stage-text" data-part="votes"></div>`
         : html`${who}${from ? html`<p class="stage-text">${from} hat den Joker gezogen</p>` : ''}
-          <div class="stage-choices"><button type="button" class="option option--1" data-choose="wahrheit">Wahrheit</button><button type="button" class="option option--0" data-choose="pflicht">Pflicht</button><button type="button" class="option option--2" data-choose="trinken">${alcohol ? `${sipsText(s.rules.sips)} trinken` : 'Kleine Aufgabe'}</button></div>`),
+          <div class="stage-choices"><button type="button" class="option option--1" data-choose="wahrheit">Wahrheit</button><button type="button" class="option option--0" data-choose="pflicht">Pflicht</button><button type="button" class="option option--2" data-choose="trinken">${alcohol ? `${sipsText(s.sips)} trinken` : 'Kleine Aufgabe'}</button></div>`),
       parts: choice ? { votes: votes(s.votes) } : {},
       next: !choice ? 'Überspringen' : 'Weiter', quiet: !choice || (s.votes && s.votes.verdict === null),
     };
   },
-  prost: (s) => {
-    const tasks = s.players.filter((p) => p.task);
+  prost: (s) => ({ page: () => middle(glasses(s, true)), next: 'Weiter' }),
+  duell: (s) => ({
+    page: () => middle(html`<h1 class="stage-huge">Duell</h1><div class="draw">${faces(s, s.duel.map((d) => d.id))}</div><p class="stage-lead">Wer tippt am schnellsten? Wer verliert, trinkt.</p>`),
+    after: () => play('roll', 1.5),
+    next: 'Los geht es',
+  }),
+  tippen: (s) => ({
+    page: () => html`<h1 class="stage-title">Tippt, so schnell ihr könnt</h1>
+      <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div></div>
+      ${s.duel.map((d, i) => html`<div class="race"><div class="race-head">${faces(s, [d.id])}<span class="stage-seconds" data-taps></span></div><div class="race-lane"><span class="race-bar option--${i}"></span></div></div>`)}`,
+    after: (root) => { play('start'); countdown($('[data-timer]', root), s, () => play('drum'), () => play('tick')); },
+    update: (root) => {
+      const most = Math.max(60, ...s.duel.map((d) => d.taps));
+      for (const [i, row] of [...root.querySelectorAll('.race')].entries()) {
+        $('[data-taps]', row).textContent = String(s.duel[i].taps);
+        $('.race-bar', row).style.setProperty('--done', `${(s.duel[i].taps / most) * 100}%`);
+      }
+    },
+    next: 'Beenden', quiet: true,
+  }),
+  duellende: (s) => {
+    const winner = s.duel.find((d) => !s.duel_losers.includes(d.id));
     return {
-      page: () => middle(html`${s.drinkers.length ? html`<h1 class="stage-title">${s.drinkers.length === 1 ? 'Trinkt' : 'Trinken'} ${sipsText(s.rules.rest_sips)}</h1>${people(s, s.drinkers)}` : html`<h1 class="stage-title">Kleine Aufgabe</h1>`}
-        ${tasks.length ? html`<ul class="small-tasks">${tasks.map((p) => html`<li>${chip(p)}<span>${p.task}</span></li>`)}</ul>` : ''}`),
+      page: () => middle(html`${winner ? html`<span class="stage-face">${picture(byId(s, winner.id))}</span><h1 class="stage-title">${byId(s, winner.id).name} gewinnt das Duell</h1>` : html`<h1 class="stage-title">Unentschieden</h1>`}
+        <p class="stage-lead">${s.duel.map((d) => d.taps).sort((x, y) => y - x).join(' zu ')}</p>${glasses(s)}`),
+      after: () => play('solution'),
       next: 'Weiter',
     };
+  },
+  ereignis: (s) => {
+    const [title, text] = {
+      runde: ['Alle trinken', 'Einen Schluck, egal ob mit oder ohne Alkohol. Prost!'],
+      regel: ['Neue Regel', `${s.house_rule} Gilt zehn Minuten.`],
+      doppelt: ['Doppelte Strafe', 'Bei der nächsten Frage zählen alle Strafen doppelt.'],
+    }[s.event];
+    return { page: () => middle(html`<h1 class="stage-huge">${title}</h1><p class="stage-dare-text">${text}</p>`), after: () => play('drum'), next: 'Weiter' };
   },
   rangliste: (s) => ({
     page: () => html`<h1 class="stage-title">Rangliste</h1>${s.water ? html`<p class="stage-text">Wasserrunde: Alle trinken ein Glas Wasser.</p>` : ''}${table(s.players)}`,
@@ -109,7 +139,7 @@ export const phases = {
   ende: (s) => ({
     page: () => html`<h1 class="stage-title" data-title>Siegerehrung</h1><div data-finale></div>`,
     after: (root) => finale($('[data-finale]', root), s.players, (text) => { $('[data-title]', root).textContent = text; }),
-    next: null,
+    next: s.recap ? 'Rückblick teilen' : null,
   }),
 };
 
@@ -117,6 +147,31 @@ function votes(v) {
   if (!v) return html``;
   if (v.verdict !== null) return html`<strong>${v.verdict ? 'Die Gruppe sagt: geschafft!' : 'Die Gruppe sagt: nicht geschafft!'}</strong>`;
   return v.yes + v.no ? html`${v.yes} geschafft, ${v.no} nicht geschafft` : html`Geschafft? Urteilt am Handy.`;
+}
+
+/** Schätzfrage: die Zahl und wer am nächsten dran war. */
+function estimated(s) {
+  const { number, unit, title, author } = s.question;
+  const text = (n) => `${n.toLocaleString('de-DE')} ${unit}`.trim();
+  const winner = s.winner && byId(s, s.winner.id);
+  return {
+    page: () => middle(html`<p class="stage-text">${title}</p><h1 class="stage-huge">${text(number)}</h1>
+      ${winner ? html`<p class="stage-lead">Am nächsten dran</p><div class="row stage-fastest">${chip(winner)}<span>mit ${text(s.winner.value)}</span></div>` : html`<p class="stage-lead">Niemand hat geschätzt</p>`}
+      <p class="stage-text">Frage von ${author}</p>`),
+    after: () => play('solution'),
+    next: 'Weiter',
+  };
+}
+
+/** Wer jetzt trinkt und wer stattdessen eine kleine Aufgabe hat. main: Das ist die Überschrift der Ansicht. */
+function glasses(s, main = false) {
+  const drinkers = s.glasses.filter((g) => g.sips);
+  const tasks = s.glasses.filter((g) => g.task);
+  const title = drinkers.length ? `${drinkers.length === 1 ? 'Trinkt' : 'Trinken'} ${sipsText(drinkers[0].sips)}` : 'Kleine Aufgabe';
+  if (!s.glasses.length) return html``;
+  return html`${main ? html`<h1 class="stage-title">${title}</h1>` : html`<p class="stage-lead">${title}</p>`}
+    ${drinkers.length ? people(s, drinkers.map((g) => g.id)) : ''}
+    ${tasks.length ? html`<ul class="small-tasks">${tasks.map((g) => html`<li>${faces(s, [g.id])}<span>${g.task}</span></li>`)}</ul>` : ''}`;
 }
 
 /** Pause, von Hand oder als Countdown zum neuen Jahr. */

@@ -5,6 +5,7 @@ import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
 import { avatar, AVATARS, chip, picture, shape } from './avatar.js';
+import { duelView } from './duell.js';
 import { shrink } from './foto.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
 import { forgetDrafts, writingView } from './schreiben.js';
@@ -49,6 +50,7 @@ function joinView() {
   stop?.abort();
   paint = painter(root);
   render($('[data-me]'), html``);
+  $('[data-rule]').hidden = true;
   const code = location.hash.slice(1).replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase();
   let face = Math.floor(Math.random() * AVATARS.length);
   let alcohol = false;
@@ -147,6 +149,15 @@ function myPenalty(s) {
   };
 }
 
+const amount = (n, unit) => `${n.toLocaleString('de-DE')} ${unit ?? ''}`.trim();
+
+const guess = ({ me, question: { unit } }) => (me.answer === null ? html`<form class="stack stack--tight" data-guess>
+    <div class="field"><label for="guess">Deine Zahl${unit ? ` (${unit})` : ''}</label><input class="input guess" id="guess" type="number" step="1" required autocomplete="off" disabled></div>
+    <button class="btn btn--primary is-big" disabled>Abschicken</button></form>` : html`<p class="panel-title">Dein Tipp: ${amount(me.answer, unit)}</p>`);
+
+/** Trinken oder kleine Aufgabe, was gerade ansteht. */
+const glass = (me) => (me.task_now ? html`<p class="dare-text">${me.task_now}</p>` : me.sips_now ? html`<p class="dare-text">Trink ${sipsText(me.sips_now)}. Prost!</p>` : '');
+
 const views = {
   lobby: (s) => ({
     page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Du bist dabei, ${s.me.name}</h1><p class="body-copy">Gleich denkst du dir Fragen und Strafen aus. Es geht los, sobald alle da sind.</p></div>`,
@@ -162,27 +173,44 @@ const views = {
           ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}<h1 class="serif-heading">${s.question.title}</h1>
           <div class="answers" data-part="answers"></div>
         </div>`),
-    parts: s.question.mine ? {} : { answers: html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
+    parts: s.question.mine ? {} : { answers: s.question.estimate ? guess(s) : html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
     after: (fresh) => {
       if (s.question.mine) return;
-      const unlock = () => { for (const b of root.querySelectorAll('[data-answer]')) b.disabled = s.me.answer !== null; };
+      const unlock = () => { for (const b of root.querySelectorAll('[data-answer], [data-guess] :is(input, button)')) b.disabled = s.me.answer !== null; };
       if (fresh) countdown($('[data-timer]', root), s, unlock);
       else if (s.me.answer === null && serverNow() >= s.opens_at) unlock();
     },
   }),
   ergebnis: (s) => ({
     page: () => {
+      const { number, mine: own } = s.question;
+      if (number && !own) {
+        return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? 'Am nächsten dran' : s.me.answer === null ? 'Nicht geschätzt' : `${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}</div>
+          <p class="body-copy">Richtig war: <strong>${amount(number.value, number.unit)}</strong></p></div>`;
+      }
       const kind = s.question.mine ? 'calm' : s.me.right ? 'right' : 'wrong';
       const title = { calm: 'Deine Frage', right: 'Richtig', wrong: 'Falsch' }[kind];
       return html`<div class="stack">
         <div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${s.question.mine && !s.me.gained ? html`<p>Zu leicht oder zu schwer, dafür gibt es keine Punkte.</p>` : ''}</div>
-        <p class="body-copy">Richtig war: <strong>${s.question.solution}</strong></p>
+        <p class="body-copy">Richtig war: <strong>${s.question.number ? amount(s.question.number.value, s.question.number.unit) : s.question.solution}</strong></p>
       </div>`;
     },
   }),
   auslosung: (s) => ({
     page: () => (s.me.waiting === null ? waiting('Glück gehabt', 'Diese Strafen treffen andere.')
       : waiting('Du bist dabei', s.me.waiting ? `Vor dir ${s.me.waiting === 1 ? 'ist noch jemand' : `sind noch ${s.me.waiting}`} dran.` : 'Du bist als Erstes dran.')),
+  }),
+  duell: (s) => ({ page: () => (s.duel ? waiting('Du bist im Duell', 'Gleich tippst du, so schnell du kannst.') : waiting('Duell', 'Schau auf den großen Bildschirm.')) }),
+  tippen: (s) => (s.duel ? duelView(s, root) : { page: () => waiting('Duell', 'Feuer die beiden an!') }),
+  duellende: (s) => ({
+    page: () => (s.duel ? html`<div class="stack center"><h1 class="section-title">${s.duel.won ? 'Gewonnen' : 'Verloren'}</h1>${s.duel.won ? html`<p class="panel-title">+300 Punkte</p>` : glass(s.me)}</div>` : waiting('Duell', 'Schau auf den großen Bildschirm.')),
+  }),
+  ereignis: (s) => ({
+    page: () => ({
+      runde: () => waiting('Alle trinken', 'Einen Schluck, egal ob mit oder ohne Alkohol. Prost!'),
+      regel: () => waiting('Neue Regel', `${s.house_rule.text} Gilt zehn Minuten.`),
+      doppelt: () => waiting('Doppelte Strafe', 'Bei der nächsten Frage zählen alle Strafen doppelt.'),
+    }[s.event]()),
   }),
   prost: (s) => ({
     page: () => {
@@ -199,7 +227,7 @@ const views = {
   }),
   preise: () => ({ page: () => waiting('Es gibt Preise', 'Schau auf den großen Bildschirm.') }),
   ende: (s) => ({
-    page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Das war es, ${s.me.name}</h1><p class="body-copy">Dein Platz kommt auf dem großen Bildschirm. Danke fürs Mitspielen und einen guten Rutsch!</p></div>`,
+    page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Das war es, ${s.me.name}</h1><p class="body-copy">Dein Platz kommt auf dem großen Bildschirm. Danke fürs Mitspielen!</p>${s.recap ? html`<a class="btn is-big" href="/mit/rueckblick.html#${s.recap}">Rückblick ansehen</a>` : ''}</div>`,
   }),
 };
 
@@ -207,6 +235,25 @@ const pauseView = ({ paused }) => (paused.until ? {
   page: () => html`<div class="stack center"><h1 class="section-title">${paused.trial ? 'Probe' : 'Gleich ist es so weit'}</h1><p class="phone-clock" data-clock role="timer"></p></div>`,
   after: (fresh) => { if (fresh) untilMidnight($('[data-clock]', root), paused.until, () => haptic('success')); },
 } : { page: () => waiting('Pause', 'Gleich geht es weiter.') });
+
+root.addEventListener('submit', (e) => {
+  if (!e.target.matches('[data-guess]')) return;
+  e.preventDefault();
+  const { step } = state;
+  send(e.submitter, () => api.post('/mit/api/antwort', { step, value: Number($('#guess', root).value) }));
+});
+
+let ruleTimer = null;
+/** Die Regel für zehn Minuten steht so lange oben auf jedem Handy. */
+function houseRule(rule) {
+  clearTimeout(ruleTimer);
+  const el = $('[data-rule]');
+  const left = rule ? rule.until - serverNow() : 0;
+  el.hidden = left <= 0;
+  if (left <= 0) return;
+  render(el, html`<strong>Regel:</strong> ${rule.text}`);
+  ruleTimer = setTimeout(() => { el.hidden = true; }, left);
+}
 
 let state = null;
 root.addEventListener('click', (e) => {
@@ -225,6 +272,7 @@ function show(s) {
   const moved = state?.step !== s.step;
   state = s;
   render($('[data-me]'), html`<strong>${s.me.score} Punkte</strong>`);
+  houseRule(s.phase === 'ende' ? null : s.house_rule);
   if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
   const { page, parts, after, more = '' } = s.paused ? pauseView(s) : views[s.phase](s);
   const fresh = paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts);

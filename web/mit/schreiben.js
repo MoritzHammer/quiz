@@ -69,10 +69,14 @@ function draw(root, s, send) {
       <div class="field"><label for="title">Deine Frage</label><textarea class="textarea" id="title" required maxlength="160">${q.title}</textarea></div>
       <input type="file" accept="image/*" id="question-photo" hidden>
       <div class="stack stack--tight" data-photo></div>
-      <fieldset class="field"><legend>Vier Antworten, markiere die richtige</legend>
-        <div class="stack stack--tight">${q.options.map((o, i) => html`<div class="write-option">
+      ${s.estimates ? html`<div class="seg-group is-wide" role="group" aria-label="Art der Frage"><button type="button" data-kind="wahl" aria-pressed="${!q.number}">Vier Antworten</button><button type="button" data-kind="zahl" aria-pressed="${Boolean(q.number)}">Zahl schätzen</button></div>` : ''}
+      <fieldset class="field" data-when="wahl"><legend>Vier Antworten, markiere die richtige</legend>
+        <div class="stack stack--tight">${(q.options.length ? q.options : ['', '', '', '']).map((o, i) => html`<div class="write-option">
           <label class="radio-box"><input type="radio" name="correct" value="${i}" ${q.correct === i ? html`checked` : ''} aria-label="Antwort ${i + 1} ist richtig"></label>
           <input class="input" data-option aria-label="Antwort ${i + 1}" placeholder="Antwort ${i + 1}" required maxlength="60" autocomplete="off" value="${o}"></div>`)}</div>
+      </fieldset>
+      <fieldset class="field" data-when="zahl"><legend>Die richtige Zahl</legend>
+        <div class="number-row"><input class="input" id="number" type="number" step="1" required autocomplete="off" aria-label="Zahl" placeholder="42" value="${q.number?.value}"><input class="input" id="unit" maxlength="20" autocomplete="off" aria-label="Einheit, zum Beispiel Kilometer" placeholder="Einheit, z. B. Kilometer" value="${q.number?.unit}"></div>
       </fieldset>
       <button class="btn btn--primary is-big">Speichern</button>
       <button type="button" class="btn is-big" data-back>Übersicht</button>
@@ -84,11 +88,22 @@ function draw(root, s, send) {
   const mine = open;
   const key = slot(s, open);
   let image = open === PENALTIES ? null : (saved ?? s.tasks[open].question)?.image ?? null;
+  let kind = (saved ?? s.tasks[open]?.question)?.number ? 'zahl' : 'wahl';
   const read = () => (mine === PENALTIES
     ? { truth: $('#truth', form).value, dare: $('#dare', form).value }
-    : { title: $('#title', form).value, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image });
+    : { title: $('#title', form).value, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null });
   const remember = () => keep({ ...drafts(), [key]: read() });
   form.addEventListener('input', remember);
+  // Ausgeblendete Felder sind gesperrt, sonst hielten sie das Speichern auf.
+  const syncKind = () => {
+    for (const el of form.querySelectorAll('[data-when]')) { el.hidden = el.dataset.when !== kind; el.disabled = el.hidden; }
+    for (const b of form.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+  };
+  syncKind();
+  form.addEventListener('click', (e) => {
+    const next = e.target.closest('[data-kind]')?.dataset.kind;
+    if (next) { kind = next; syncKind(); remember(); }
+  });
   if (mine !== PENALTIES) photoField(form, () => image, (id) => { image = id; remember(); }, send);
   $('[data-back]', form).addEventListener('click', () => { open = null; draw(root, s, send); });
   form.addEventListener('submit', async (e) => {

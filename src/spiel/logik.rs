@@ -9,8 +9,10 @@ mod pause;
 mod preise;
 mod schreiben;
 mod strafe;
+mod zwischenspiel;
 
 pub use pause::Pause;
+pub use zwischenspiel::{Duelist, Event, HouseRule};
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,8 @@ const READING_MS: i64 = 3_000;
 pub const COURAGE: u32 = 200;
 /// Punkte für eine gute Frage: Mindestens einer wusste es, mindestens einer nicht.
 pub const AUTHOR: u32 = 500;
+/// Größte Zahl bei Schätzfragen, auch als Antwort.
+const MAX_NUMBER: i64 = 1_000_000_000_000;
 /// Nach so vielen Kategorien erinnert das Spiel an ein Glas Wasser.
 const WATER_EVERY: usize = 2;
 
@@ -42,6 +46,12 @@ pub enum Phase {
     Strafe,
     /// Die übrigen Falschtipper trinken, alle zusammen.
     Prost,
+    /// Zwei Ausgeloste tippen gegeneinander: Ansage, Tippen, Ergebnis.
+    Duell,
+    Tippen,
+    Duellende,
+    /// Etwas Zufälliges für alle.
+    Ereignis,
     Rangliste,
     Preise,
     Ende,
@@ -84,17 +94,23 @@ pub struct Rules {
     pub midnight: bool,
     /// Fragen schon vor dem Abend schreiben: Wer beitritt, bekommt gleich seine Aufträge.
     pub early: bool,
+    /// Statt vier Antworten darf man auch nach einer Zahl fragen.
+    pub estimates: bool,
+    /// Im Schnitt alle so viele Fragen eine Überraschung, 0 heißt nie. Welche, sagen `duels` und `events`.
+    pub surprises: u32,
+    pub duels: bool,
+    pub events: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false }
+        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, surprises: 5, duels: true, events: true }
     }
 }
 
 impl Rules {
     fn check(self, categories: usize) -> AppResult<Self> {
-        let ok = (1..=categories).contains(&self.rounds) && (1..=5).contains(&self.per_player) && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds);
+        let ok = (1..=categories).contains(&self.rounds) && (1..=5).contains(&self.per_player) && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds) && self.surprises <= 50;
         if ok { Ok(self) } else { Err(AppError::bad("Diese Regeln gehen nicht.")) }
     }
 }
@@ -116,6 +132,9 @@ pub struct Question {
     /// Foto zur Frage, Schlüssel aus `Images`.
     #[serde(default)]
     pub image: Option<String>,
+    /// Schätzfrage: Dann gibt es keine Antworten zur Auswahl, sondern diese Zahl.
+    #[serde(default)]
+    pub number: Option<Number>,
     /// So viele konnten antworten, und so viele davon lagen falsch.
     #[serde(default)]
     pub asked: u32,
@@ -137,6 +156,16 @@ pub struct Draft {
     pub correct: usize,
     #[serde(default)]
     pub image: Option<String>,
+    #[serde(default)]
+    pub number: Option<Number>,
+}
+
+/// Lösung einer Schätzfrage, zum Beispiel 42 und „Kilometer“.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Number {
+    pub value: i64,
+    #[serde(default)]
+    pub unit: String,
 }
 
 /// Wahrheit oder Pflicht, von einem Mitspieler (`by`) oder aus dem Vorrat.
@@ -155,9 +184,10 @@ pub struct Choice {
     pub text: String,
 }
 
+/// `value` ist die Nummer der Antwort, bei einer Schätzfrage die geschätzte Zahl.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Answer {
-    pub value: usize,
+    pub value: i64,
     pub at: i64,
 }
 
@@ -199,6 +229,11 @@ pub struct Player {
 }
 
 impl Player {
+    fn empty_glass(&mut self) {
+        self.sips_now = 0;
+        self.task_now.clear();
+    }
+
     pub fn is_ready(&self) -> bool {
         self.tasks.iter().all(|t| t.question.is_some()) && !self.truth.is_empty() && !self.dare.is_empty()
     }
@@ -235,6 +270,24 @@ pub struct Game {
     /// Der Moment, auf den der Countdown läuft. `None`, wenn er vorbei ist oder es keinen gibt.
     #[serde(default)]
     pub midnight: Option<i64>,
+    #[serde(default)]
+    pub duel: Vec<Duelist>,
+    #[serde(default)]
+    pub event: Option<Event>,
+    /// Regel, die gerade für alle gilt.
+    #[serde(default)]
+    pub house_rule: Option<HouseRule>,
+    /// Bei der laufenden Frage zählen alle Strafen doppelt.
+    #[serde(default)]
+    pub doubled: bool,
+    /// Fragen seit der letzten Überraschung.
+    #[serde(default)]
+    calm: u32,
+    /// Schlüssel der Rückblickseite, sobald das Spiel vorbei ist, und ob sie schon in der Datenbank steht.
+    #[serde(default)]
+    pub recap: Option<String>,
+    #[serde(default)]
+    pub recap_saved: bool,
     dares: Vec<Dare>,
     next_id: u32,
 }
@@ -272,7 +325,7 @@ impl Game {
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
-            passed_by: None, paused: None, midnight: None, dares, next_id: 1,
+            passed_by: None, paused: None, midnight: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false, dares, next_id: 1,
         }
     }
 
@@ -324,6 +377,12 @@ impl Game {
 
     fn somebody_drinks(&self) -> bool {
         self.players.iter().any(|p| p.sips_now > 0 || !p.task_now.is_empty())
+    }
+
+    fn finish(&mut self) {
+        self.phase = Phase::Ende;
+        // Ohne Zufall vom System gibt es eben keinen Rückblick.
+        self.recap = super::new_token().ok();
     }
 
     /// Zählt die laufende Frage doppelt?
@@ -400,6 +459,10 @@ impl Game {
         if self.players.len() == before {
             return Err(AppError::NotFound);
         }
+        if matches!(self.phase, Phase::Duell | Phase::Tippen | Phase::Duellende) && self.duel.iter().any(|d| d.id == id) {
+            self.step += 1;
+            self.proceed(self.paused.as_ref().map_or(now, |p| p.at));
+        }
         let current = self.victims.first() == Some(&id);
         self.victims.retain(|v| *v != id);
         self.votes.retain(|v| v.0 != id);
@@ -433,7 +496,9 @@ impl Game {
             }
             Phase::Schreiben => self.collect()?,
             Phase::Kategorie => self.open(now),
-            Phase::Frage => { self.close(); return Ok(()); }
+            Phase::Frage | Phase::Tippen => { self.close(); return Ok(()); }
+            Phase::Duell => self.start_duel(now),
+            Phase::Duellende | Phase::Ereignis => self.proceed(now),
             Phase::Ergebnis if self.victims.len() > 1 => self.phase = Phase::Auslosung,
             Phase::Prost => self.go_on(now),
             Phase::Ergebnis | Phase::Auslosung if self.victims.is_empty() => self.after_penalties(now),
@@ -443,7 +508,7 @@ impl Game {
                 self.index += 1;
                 self.phase = Phase::Kategorie;
             }
-            Phase::Preise => self.phase = Phase::Ende,
+            Phase::Preise => self.finish(),
             Phase::Ende => return Ok(()),
         }
         self.step += 1;

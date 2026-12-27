@@ -123,11 +123,12 @@ impl Game {
             self.failed = true;
             return;
         }
-        let (choice, sips) = (self.choice.take(), self.rules.sips);
+        let (choice, sips) = (self.choice.take(), self.sips());
+        let courage = COURAGE * self.sip_factor();
         let victim = self.victims.first().copied().unwrap_or_default();
         if let (Some(p), Some(choice)) = (self.player_mut(victim), choice) {
             if choice.kind != Penalty::Trinken {
-                p.score += COURAGE;
+                p.score += courage;
                 p.brave += 1;
             } else if p.alcohol {
                 p.sips += sips;
@@ -147,11 +148,24 @@ impl Game {
         if self.somebody_drinks() { self.phase = Phase::Prost } else { self.go_on(now) }
     }
 
-    /// Gleich die nächste Frage, am Ende der Kategorie die Rangliste. Nach der allerletzten Frage verrät keine Rangliste den Sieger.
+    /// Vielleicht eine Überraschung, dann gleich die nächste Frage, am Ende der Kategorie die Rangliste. Nach der allerletzten Frage verrät keine Rangliste den Sieger.
     pub(super) fn go_on(&mut self, now: i64) {
         if self.is_last() {
-            self.phase = if self.rules.prizes && !self.prizes().is_empty() { Phase::Preise } else { Phase::Ende };
-        } else if self.ends_category() {
+            if self.rules.prizes && !self.prizes().is_empty() { self.phase = Phase::Preise } else { self.finish() }
+            return;
+        }
+        self.doubled = false;
+        self.clear_glasses();
+        if !self.surprise(now) {
+            self.proceed(now);
+        }
+    }
+
+    pub(super) fn proceed(&mut self, now: i64) {
+        self.event = None;
+        self.duel.clear();
+        self.clear_glasses();
+        if self.ends_category() {
             self.phase = Phase::Rangliste;
         } else {
             self.index += 1;

@@ -4,6 +4,7 @@
 pub mod gast;
 pub mod host;
 pub mod logik;
+pub mod rueckblick;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -102,6 +103,7 @@ impl Spiele {
     async fn tick(&self, now: i64) -> anyhow::Result<()> {
         let mut save = Vec::new();
         let mut old = Vec::new();
+        let mut over = Vec::new();
         {
             let mut games = self.lock();
             for e in games.values_mut() {
@@ -112,6 +114,9 @@ impl Spiele {
                 if e.game.count_down(now) || due {
                     e.dirty = true;
                     e.changed.send_replace(());
+                }
+                if let Some(token) = e.game.recap.clone().filter(|_| !e.game.recap_saved) {
+                    over.push((token, e.game.clone()));
                 }
                 if e.dirty {
                     save.push((e.game.code.clone(), e.game.user_id, serde_json::to_string(&e.game)?));
@@ -124,6 +129,15 @@ impl Spiele {
                 if !keep { old.push(e.game.user_id); }
                 keep
             });
+        }
+        for (token, game) in over {
+            // Klappt es nicht, versucht es der nächste Takt wieder.
+            if let Err(err) = rueckblick::save(&self.kit.db, &token, &game, now).await {
+                tracing::error!(error = ?err, "saving the recap failed");
+            } else if let Some(e) = self.lock().get_mut(&game.code) {
+                e.game.recap_saved = true;
+                e.dirty = true;
+            }
         }
         for (i, (_, user_id, state)) in save.iter().enumerate() {
             // Gibt es das Konto nicht mehr, wird nichts geschrieben.
@@ -169,9 +183,11 @@ impl Spiele {
         self.lock().values().flat_map(|e| e.game.images()).cloned().collect()
     }
 
-    /// Nächtliche Aufgabe: Fotos aus beendeten Spielen löschen.
+    /// Nächtliche Aufgabe: Fotos löschen, die weder ein Spiel noch ein Rückblick braucht.
     pub async fn sweep(&self) -> anyhow::Result<()> {
-        self.images.sweep(&self.pictures()).await?;
+        let mut used = self.pictures();
+        used.extend(rueckblick::images(&self.kit.db).await?);
+        self.images.sweep(&used).await?;
         Ok(())
     }
 

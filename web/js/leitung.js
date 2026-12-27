@@ -1,6 +1,6 @@
 // Das Menü der Spielleitung: Pause, Einstellungen vor dem Start, Mitspieler, Spiel beenden.
 import { api } from '/kit/js/api.js';
-import { $, html } from '/kit/js/dom.js';
+import { $, html, render } from '/kit/js/dom.js';
 import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
 import { chip } from '/mit/avatar.js';
 import { duration, played, rulesList, sipsText } from './regeln.js';
@@ -34,7 +34,7 @@ export function openMenu(state) {
     trial: () => attempt(() => api.post('/api/spiel/pause', { on: true, trial: true })),
     rules: () => openRules(state),
     sound: () => setLoud(!isLoud()),
-    link: () => shareLink(state),
+    link: () => share(`${state.link}#${state.code}`, state.rules.early ? 'Schreib schon mal deine Fragen für unser Silvesterquiz.' : 'Spiel mit beim Silvesterquiz.'),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
     cards: () => { location.hash = '#/karten'; },
@@ -50,17 +50,29 @@ export function openMenu(state) {
   });
 }
 
-async function shareLink({ link, code, rules }) {
-  const url = `${link}#${code}`;
-  const text = rules.early ? 'Schreib schon mal deine Fragen für unser Silvesterquiz.' : 'Spiel mit beim Silvesterquiz.';
+export async function share(url, text) {
   try {
     if (navigator.share) { await navigator.share({ text, url }); return; }
     await navigator.clipboard.writeText(url);
     toast('Link kopiert.');
   } catch (err) {
     // Abgebrochen ist kein Fehler. Ohne https darf der Browser nicht kopieren.
-    if (err.name !== 'AbortError') openModal({ title: 'Link zum Mitspielen', size: 'small', body: html`<p class="body-copy">${url}</p>` });
+    if (err.name !== 'AbortError') openModal({ title: 'Link', size: 'small', body: html`<p class="body-copy"><a href="${url}">${url}</a></p>` });
   }
+}
+
+/** Rückblicke auf frühere Spiele, zum Ansehen und Löschen. */
+export async function recapList(host, signal) {
+  const recaps = await api.get('/api/rueckblicke', { signal }).catch(() => []);
+  if (!recaps.length || !host.isConnected) return;
+  const day = (at) => new Date(at).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+  render(host, html`<section class="start stack stack--tight"><h2 class="panel-title">Rückblicke</h2><ul class="list">${recaps.map((r) => html`<li class="list-row">
+    <a class="grow list-row-title recap-link" href="/mit/rueckblick.html#${r.token}">${day(r.created_at)}, ${r.players} Leute</a><button type="button" class="btn" data-drop="${r.token}" aria-label="Rückblick vom ${day(r.created_at)} löschen">Löschen</button></li>`)}</ul></section>`);
+  host.addEventListener('click', async (e) => {
+    const token = e.target.closest('[data-drop]')?.dataset.drop;
+    if (!token || !await confirmDialog({ title: 'Rückblick löschen?', message: 'Der geteilte Link funktioniert dann nicht mehr.', confirmLabel: 'Löschen', danger: true })) return;
+    if (await attempt(() => api.del(`/api/rueckblicke/${token}`))) { render(host, html``); recapList(host, signal); }
+  }, { once: true });
 }
 
 const switches = [
@@ -69,6 +81,9 @@ const switches = [
   ['joker', 'Joker: Jeder darf einmal seine Strafe weitergeben'],
   ['finale', 'Die letzte Frage zählt doppelt'],
   ['prizes', 'Preise vor der Siegerehrung'],
+  ['estimates', 'Schätzfragen erlauben: Wer am weitesten daneben liegt, trinkt'],
+  ['duels', 'Überraschung: Duell im Schnelltippen'],
+  ['events', 'Überraschung: alle trinken, neue Regel oder doppelte Strafe'],
   ['midnight', 'Countdown an Silvester, drei Minuten vor Mitternacht'],
 ];
 
@@ -82,6 +97,7 @@ function openRules(state) {
     ['losers', 'Wahrheit oder Pflicht je Frage', [[0, 'Niemand'], ...[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? '1 Person, die falsch lag' : `${n} Personen, die falsch lagen`]), [20, 'Alle, die falsch lagen']]],
     ['rest_sips', 'Alle anderen, die falsch lagen, trinken', [[0, 'Nichts'], ...sips]],
     ['sips', 'Wer Wahrheit und Pflicht nicht will, trinkt', sips],
+    ['surprises', 'Überraschungen zwischendurch', [[0, 'Keine'], [3, 'Oft, etwa alle 3 Fragen'], [5, 'Manchmal, etwa alle 5 Fragen'], [8, 'Selten, etwa alle 8 Fragen']]],
   ];
   const modal = openModal({
     title: 'Einstellungen', size: 'small', focus: '#rule-seconds',

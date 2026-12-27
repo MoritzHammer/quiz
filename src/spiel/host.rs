@@ -141,6 +141,11 @@ async fn live(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMa
     spiele.live(code, None, move |g| Some(view(g, &link)))
 }
 
+/// Wer gerade trinkt oder eine kleine Aufgabe bekommt.
+fn glasses(g: &Game) -> Value {
+    g.players.iter().filter(|p| p.sips_now > 0 || !p.task_now.is_empty()).map(|p| json!({ "id": p.id, "sips": p.sips_now, "task": p.task_now })).collect()
+}
+
 /// Was auf dem großen Bildschirm steht. Lösung und Autor sind erst dabei, wenn die Frage geschlossen ist.
 fn view(g: &Game, link: &str) -> Value {
     let author = g.question().map(|q| q.author);
@@ -150,7 +155,7 @@ fn view(g: &Game, link: &str) -> Value {
         .map(|p| {
             json!({
                 "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "online": p.online > 0, "alcohol": p.alcohol,
-                "ready": p.is_ready(), "task": if g.phase == Phase::Prost { &p.task_now } else { "" },
+                "ready": p.is_ready(),
             })
         })
         .collect();
@@ -159,10 +164,22 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "max_rounds": g.categories.len(), "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight,
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
     if g.phase == Phase::Preise {
         out["prizes"] = json!(g.prizes());
+    }
+    if g.phase == Phase::Ereignis {
+        out["event"] = json!(g.event);
+        out["house_rule"] = json!(g.house_rule.as_ref().map(|r| &r.text));
+    }
+    if !g.duel.is_empty() {
+        out["duel"] = json!(g.duel);
+    }
+    if g.phase == Phase::Duellende {
+        out["duel_losers"] = json!(g.duel_losers());
+        out["glasses"] = glasses(g);
+        return out;
     }
     let Some(q) = g.question() else { return out };
     let category = &g.categories[q.category];
@@ -171,24 +188,24 @@ fn view(g: &Game, link: &str) -> Value {
         return out;
     }
     let guessers = || g.players.iter().filter(|p| Some(p.id) != author);
-    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image });
+    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "unit": q.number.as_ref().map(|n| &n.unit) });
     out["answered"] = json!(guessers().filter(|p| p.answer.is_some()).count());
     out["guessers"] = json!(guessers().count());
     if g.phase == Phase::Frage {
         return out;
     }
     out["question"]["correct"] = json!(q.correct);
+    out["question"]["number"] = json!(q.number.as_ref().map(|n| n.value));
     out["question"]["author"] = json!(q.author_name);
     out["question"]["author_id"] = json!(q.author);
-    out["question"]["votes"] = (0..q.options.len()).map(|i| json!(g.votes_for(i))).collect();
-    out["winner"] = json!(g.winner().map(|p| json!({ "id": p.id, "name": p.name, "gained": p.gained })));
+    out["winner"] = json!(g.winner().map(|p| json!({ "id": p.id, "name": p.name, "gained": p.gained, "value": p.answer.map(|a| a.value) })));
     out["right"] = json!(guessers().filter(|p| p.right).count());
     if g.phase == Phase::Ergebnis {
         return out;
     }
     out["victims"] = json!(g.victims);
     if g.phase == Phase::Prost {
-        out["drinkers"] = g.players.iter().filter(|p| p.sips_now > 0).map(|p| json!(p.id)).collect();
+        out["glasses"] = glasses(g);
     }
     if let Some(v) = g.victim().filter(|_| g.phase == Phase::Strafe) {
         out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": v.alcohol, "choice": g.choice, "failed": g.failed, "passed_by": g.passed_by.and_then(|id| g.player(id)).map(|p| &p.name) });

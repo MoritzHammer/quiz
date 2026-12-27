@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use axum::{response::Redirect, routing::get, Router};
 use bauhaus_kit::{account_routes, app, config::var, delete_account_routes, import_routes, serve, server::init_logging, trash_routes, Kit, KitConfig, Nightly, TrashKind};
-use spiel::{gast, host, Spiele};
+use spiel::{gast, host, rueckblick, Spiele};
 use sqlx::migrate::Migrator;
 
 #[derive(rust_embed::RustEmbed)]
@@ -28,6 +28,7 @@ async fn build(config: KitConfig) -> anyhow::Result<(Kit, Router, Nightly, Spiel
     });
     let api = karten::routes(kit.clone())
         .merge(host::routes(spiele.clone()))
+        .merge(rueckblick::routes(spiele.clone()))
         .merge(import_routes(kit.clone(), karten::Import))
         .merge(trash_routes(kit.clone(), TRASH))
         .merge(nightly.routes())

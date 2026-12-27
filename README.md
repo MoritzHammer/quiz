@@ -16,6 +16,9 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Pause und Mitternacht:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende.
 - **Fotofragen:** Zu jeder Frage passt ein Foto vom Handy.
 - **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert.
+- **Schätzfragen:** Statt vier Antworten ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
+- **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
+- **Rückblick:** Nach der Siegerehrung gibt es eine Seite mit Rangliste, Preisen und den besten Fragen, zum Teilen per Link ohne Anmeldung. Löschen geht auf der Startseite.
 - **Ton:** Der große Bildschirm tickt, trommelt und jubelt, abschaltbar im Menü.
 - **Akku leer:** Mit einem anderen Handy den QR-Code scannen und auf den eigenen Namen tippen. Die Punkte bleiben.
 

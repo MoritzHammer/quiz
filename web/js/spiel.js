@@ -4,7 +4,7 @@ import { $, html, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake } from '/mit/live.js';
-import { openMenu } from './leitung.js';
+import { openMenu, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
 
@@ -16,7 +16,8 @@ async function hasGame({ root, signal }, onStart) {
   if (game) return true;
   render(root, html`<div class="state-box start"><h1 class="section-title">Neues Spiel</h1>
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
-    <button type="button" class="btn btn--primary" data-open>Spiel eröffnen</button></div>`);
+    <button type="button" class="btn btn--primary" data-open>Spiel eröffnen</button></div><div data-recaps></div>`);
+  recapList($('[data-recaps]', root), signal);
   $('[data-open]', root).addEventListener('click', async (e) => {
     e.target.disabled = true;
     try { await api.post('/api/spiel', { midnight: newYear() }); onStart(); } catch (err) { e.target.disabled = false; toast(err.message, { kind: 'error' }); }
@@ -44,9 +45,10 @@ function stage({ root, signal }, onGone) {
   const view = (s) => (s.paused ? pauseView(s) : phases[s.phase](s));
   const show = (s) => {
     state = s;
-    const { page, parts, more = '', next: label, disabled = false, quiet = false, after } = view(s);
+    const { page, parts, more = '', next: label, disabled = false, quiet = false, after, update } = view(s);
     // Nach einer Pause hat die Frage neue Zeiten und wird neu gezeichnet.
     if (paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }
+    update?.(body);
     next.hidden = !label;
     next.textContent = label ?? '';
     next.disabled = disabled;
@@ -65,6 +67,7 @@ function stage({ root, signal }, onGone) {
       await api.post('/api/spiel/pause', { on: false });
       return;
     }
+    if (state.phase === 'ende') { await share(`${state.link}/rueckblick.html#${state.recap}`, 'Unser Silvesterquiz im Rückblick.'); return; }
     const { ask } = view(state);
     if (!ask || await confirmDialog(ask)) await api.post('/api/spiel/weiter', { step });
   };

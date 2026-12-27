@@ -43,7 +43,7 @@ async fn ein_abend_ueber_die_api() {
     assert_eq!(a.post(&app, "/mit/api/beitreten", json!({ "code": code, "name": "Anna", "alcohol": true })).await, 204);
     assert_eq!(spiele.read(&code, |g| Some(g.players.len())), Some(2));
 
-    let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20 });
+    let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20, "surprises": 0 });
     assert_eq!(call(&app, "alice", "PUT", "/api/spiel/regeln", Some(rules)).await.0, 204);
     let next = |step: u32| call(&app, "alice", "POST", "/api/spiel/weiter", Some(json!({ "step": step })));
     assert_eq!(next(0).await.0, 204);
@@ -163,4 +163,31 @@ async fn leerer_akku_weiter_mit_einem_anderen_handy() {
     // Eine halbe Minute vor Mitternacht hält der Takt das Spiel von selbst an.
     spiele.tick(now()).await.unwrap();
     assert!(spiele.read(&code, |g| g.paused).unwrap().until.is_some());
+}
+
+#[tokio::test]
+async fn rueckblick_mit_link_ohne_anmeldung_und_nur_vom_besitzer_loeschbar() {
+    let (_, app, _, spiele) = crate::build(config("rueckblick")).await.unwrap();
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
+    let code = spiele.code_of(1).unwrap();
+    Phone::join(&app, &spiele, &code, "Anna").await;
+    spiele.change(&code, |g| {
+        g.players[0].image = Some("foto".into());
+        g.phase = logik::Phase::Preise;
+        g.next(g.step, now())
+    }).unwrap();
+    let token = spiele.read(&code, |g| g.recap.clone()).unwrap();
+    let path = format!("/mit/api/rueckblick/{token}");
+    assert_eq!(raw(&app, "", "GET", &path, None).await.0, 404, "erst der Takt speichert");
+    for _ in 0..2 { spiele.tick(now()).await.unwrap(); }
+    call(&app, "alice", "DELETE", "/api/spiel", None).await;
+    let (status, body) = raw(&app, "", "GET", &path, None).await;
+    assert_eq!((status, &body["game"]["players"][0]["name"]), (200, &json!("Anna")), "bleibt, auch wenn das Spiel weg ist");
+    assert!(rueckblick::has_image(&spiele.kit.db, "foto").await.unwrap());
+    let mine = format!("/api/rueckblicke/{token}");
+    assert_eq!(call(&app, "bob", "GET", "/api/rueckblicke", None).await.1, json!([]));
+    assert_eq!(call(&app, "bob", "DELETE", &mine, None).await.0, 404);
+    assert_eq!(call(&app, "alice", "GET", "/api/rueckblicke", None).await.1[0]["players"], json!(1));
+    assert_eq!(call(&app, "alice", "DELETE", &mine, None).await.0, 204);
+    assert_eq!(raw(&app, "", "GET", &path, None).await.0, 404);
 }

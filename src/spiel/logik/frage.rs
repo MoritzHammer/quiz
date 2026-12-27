@@ -2,11 +2,14 @@
 
 use bauhaus_kit::{AppError, AppResult};
 
-use super::{shuffle, Answer, Game, Penalty, Phase, Player, AUTHOR, READING_MS};
+use super::{shuffle, Answer, Game, Phase, Player, AUTHOR, MAX_NUMBER, READING_MS};
+
+/// Eine Zahl zu tippen dauert länger als ein Druck.
+const TYPING_MS: i64 = 10_000;
 
 impl Game {
     /// Eine Antwort gilt einmal und nur für die Frage, die gerade offen ist. Die eigene Frage beantwortet man nicht.
-    pub fn answer(&mut self, token: &str, step: u32, value: usize, now: i64) -> AppResult<()> {
+    pub fn answer(&mut self, token: &str, step: u32, value: i64, now: i64) -> AppResult<()> {
         self.running()?;
         if self.phase != Phase::Frage || self.step != step || now >= self.ends_at {
             return Err(AppError::Conflict("Zu spät, die Zeit ist um.".into()));
@@ -14,10 +17,12 @@ impl Game {
         if now < self.opens_at {
             return Err(AppError::Conflict("Noch nicht, erst lesen.".into()));
         }
-        if value >= 4 {
+        let q = &self.questions[self.index];
+        let ok = if q.number.is_some() { value.abs() <= MAX_NUMBER } else { (0..4).contains(&value) };
+        if !ok {
             return Err(AppError::bad("Diese Antwort gibt es nicht."));
         }
-        let author = self.questions[self.index].author;
+        let author = q.author;
         let player = self.by_token_mut(token).ok_or(AppError::NotFound)?;
         if player.id == author {
             return Err(AppError::Conflict("Das ist deine eigene Frage.".into()));
@@ -31,6 +36,9 @@ impl Game {
 
     /// Zeit abgelaufen, oder alle Verbundenen haben geantwortet. Wessen Handy schläft, der hält niemanden auf.
     pub fn is_due(&self, now: i64) -> bool {
+        if self.duel_is_over(now) {
+            return true;
+        }
         let Some(q) = self.question().filter(|_| self.phase == Phase::Frage && self.paused.is_none()) else { return false };
         now >= self.ends_at
             || (self.players.iter().any(|p| p.answer.is_some()) && self.players.iter().all(|p| p.id == q.author || p.online == 0 || p.answer.is_some()))
@@ -40,25 +48,35 @@ impl Game {
         self.phase = Phase::Frage;
         self.opens_at = now + READING_MS;
         self.ends_at = self.opens_at + self.rules.seconds * 1000;
+        if self.question().is_some_and(|q| q.number.is_some()) {
+            self.ends_at += TYPING_MS;
+        }
         self.victims.clear();
         self.clear_penalty();
         for p in &mut self.players {
             p.answer = None;
             p.right = false;
             p.gained = 0;
-            p.sips_now = 0;
-            p.task_now.clear();
+            p.empty_glass();
         }
     }
 
     /// Richtig: 500 bis 1000 Punkte je nach Tempo, dazu 100 je weiterer richtiger Antwort in Folge, höchstens 500.
     /// Die letzte Frage zählt doppelt, wenn es so eingestellt ist.
     pub fn close(&mut self) {
+        self.step += 1;
+        if self.phase == Phase::Tippen {
+            return self.close_duel();
+        }
+        self.phase = Phase::Ergebnis;
+        if let Some(solution) = self.question().and_then(|q| q.number.as_ref()).map(|n| n.value) {
+            return self.close_estimate(solution);
+        }
         let (correct, author) = (self.questions[self.index].correct, self.questions[self.index].author);
         let (opens_at, limit) = (self.opens_at, (self.ends_at - self.opens_at).max(1) as f64);
         let factor = if self.is_double() { 2 } else { 1 };
         for p in self.players.iter_mut().filter(|p| p.id != author) {
-            match p.answer.filter(|a| a.value == correct) {
+            match p.answer.filter(|a| a.value == correct as i64) {
                 Some(a) => {
                     let left = 1.0 - (a.at - opens_at) as f64 / limit;
                     p.right = true;
@@ -90,30 +108,46 @@ impl Game {
             if self.victims.contains(&p.id) {
                 p.punished += 1;
             }
-            if rest.contains(&p.id) && p.alcohol {
-                p.sips_now = self.rules.rest_sips;
-                p.sips += p.sips_now;
-            }
         }
-        if self.rules.rest_sips > 0 {
-            for id in rest {
-                if self.player(id).is_some_and(|p| !p.alcohol) {
-                    let task = self.draw(Penalty::Ersatz, id);
-                    if let Some(p) = self.player_mut(id) { p.task_now = task; }
+        for id in rest {
+            self.pour(id, self.rest_sips());
+        }
+    }
+
+    /// Schätzfrage: 1000 Punkte für den, der am nächsten dran ist, dann gleichmäßig weniger. Wer am weitesten daneben
+    /// liegt, trinkt. Gar nichts zu schätzen ist noch weiter daneben.
+    fn close_estimate(&mut self, solution: i64) {
+        let author = self.questions[self.index].author;
+        let factor = if self.is_double() { 2 } else { 1 };
+        let off = |p: &Player| p.answer.map_or(i64::MAX, |a| (a.value - solution).abs());
+        let mut all: Vec<i64> = self.players.iter().filter(|p| p.id != author).map(off).collect();
+        all.sort();
+        let (Some(&nearest), Some(&farthest)) = (all.first(), all.last()) else { return };
+        let guessed = nearest < i64::MAX;
+        let mut far = Vec::new();
+        for p in &mut self.players {
+            let mine = off(p);
+            if p.id == author {
+                p.gained = if guessed && nearest < farthest { factor * AUTHOR } else { 0 };
+            } else {
+                p.right = guessed && mine == nearest;
+                if mine < i64::MAX {
+                    let better = all.iter().filter(|o| **o < mine).count();
+                    p.gained = factor * (1000 * (all.len() - better) / all.len()) as u32;
+                }
+                if mine == farthest && !p.right {
+                    far.push(p.id);
                 }
             }
+            p.score += p.gained;
         }
-        self.phase = Phase::Ergebnis;
-        self.step += 1;
+        for id in far {
+            self.pour(id, self.sips());
+        }
     }
 
     /// Wer die Frage gewonnen hat: der Schnellste unter den Richtigen.
     pub fn winner(&self) -> Option<&Player> {
         self.players.iter().filter(|p| p.right).min_by_key(|p| p.answer.map(|a| a.at))
-    }
-
-    /// Wer auf diese Antwort getippt hat.
-    pub fn votes_for(&self, option: usize) -> Vec<u32> {
-        self.players.iter().filter(|p| p.answer.is_some_and(|a| a.value == option)).map(|p| p.id).collect()
     }
 }

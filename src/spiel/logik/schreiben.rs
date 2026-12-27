@@ -2,7 +2,7 @@
 
 use bauhaus_kit::{AppError, AppResult};
 
-use super::{shuffle, text, Dare, Draft, Game, Penalty, Phase, Player, Question, Task};
+use super::{shuffle, text, Dare, Draft, Game, Number, Penalty, Phase, Player, Question, Task, MAX_NUMBER};
 
 impl Game {
     /// Gibt einem Spieler so viele Aufträge, wie eingestellt sind: verschiedene Kategorien, zuerst die, zu denen es bisher am
@@ -38,11 +38,24 @@ impl Game {
     }
 
     pub fn write_question(&mut self, token: &str, slot: usize, draft: Draft) -> AppResult<()> {
+        let estimates = self.rules.estimates;
         let player = self.writing(token)?;
         if draft.image.as_ref().is_some_and(|i| !player.uploads.contains(i)) {
             return Err(AppError::bad("Dieses Foto ist nicht angekommen. Nimm es noch einmal."));
         }
         let task = player.tasks.get_mut(slot).ok_or(AppError::NotFound)?;
+        if let Some(n) = draft.number {
+            if !estimates {
+                return Err(AppError::bad("Schätzfragen sind heute ausgeschaltet."));
+            }
+            if n.value.abs() > MAX_NUMBER {
+                return Err(AppError::bad("Diese Zahl ist zu groß."));
+            }
+            let unit = if n.unit.trim().is_empty() { String::new() } else { text(&n.unit, 20, "Die Einheit")? };
+            let title = text(&draft.title, 160, "Die Frage")?;
+            task.question = Some(Draft { title, options: Vec::new(), correct: 0, image: draft.image, number: Some(Number { value: n.value, unit }) });
+            return Ok(());
+        }
         let options = draft.options.iter().map(|o| text(o, 60, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
         if options.len() != 4 || draft.correct >= 4 {
             return Err(AppError::bad("Es braucht vier Antworten, und eine davon ist richtig."));
@@ -53,7 +66,7 @@ impl Game {
         if distinct.len() != 4 {
             return Err(AppError::bad("Zwei Antworten sind gleich."));
         }
-        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct, image: draft.image });
+        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct, image: draft.image, number: None });
         Ok(())
     }
 
@@ -74,10 +87,10 @@ impl Game {
             for (turn, t) in written.into_iter().enumerate() {
                 let Some(d) = &t.question else { continue };
                 // Die meisten schreiben die richtige Antwort zuerst hin.
-                let mut order = [0, 1, 2, 3];
+                let mut order: Vec<usize> = (0..d.options.len()).collect();
                 shuffle(&mut order);
                 questions.push((turn, Question {
-                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(),
+                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(), number: d.number.clone(),
                     options: order.iter().map(|i| d.options[*i].clone()).collect(),
                     correct: order.iter().position(|i| *i == d.correct).unwrap_or(0),
                     asked: 0, wrong: 0,

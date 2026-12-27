@@ -42,12 +42,14 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/frage", post(question))
         .route("/mit/api/strafen", post(penalties))
         .route("/mit/api/strafe", post(choose))
+        .route("/mit/api/duell", post(tap))
         .route("/mit/api/joker", post(joker))
         .route("/mit/api/urteil", post(vote))
         .route("/mit/api/erledigt", post(done))
         .layer(DefaultBodyLimit::max(4096))
         // Das Handy verkleinert das Foto vor dem Senden.
         .merge(Router::new().route("/mit/api/bild", post(upload)).route("/mit/api/foto", post(photo)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
+        .route("/mit/api/rueckblick/{token}", get(super::rueckblick::show))
         .route("/mit/bild/{id}", get(picture))
         .layer(middleware::from_fn_with_state(spiele.clone(), guard))
         .with_state(spiele)
@@ -191,9 +193,9 @@ struct Size {
     gross: Option<String>,
 }
 
-/// Nur Fotos aus laufenden Spielen. Der Name ist eine Prüfsumme und nicht zu erraten.
+/// Nur Fotos aus Spielen und Rückblicken. Der Name ist eine Prüfsumme und nicht zu erraten.
 async fn picture(State(spiele): State<Spiele>, Path(id): Path<String>, Query(size): Query<Size>) -> AppResult<Response> {
-    if !spiele.pictures().contains(&id) {
+    if !spiele.pictures().contains(&id) && !super::rueckblick::has_image(&spiele.kit.db, &id).await? {
         return Err(AppError::NotFound);
     }
     spiele.images.serve(&id, size.gross.is_none()).await
@@ -227,7 +229,7 @@ async fn penalties(State(spiele): State<Spiele>, headers: HeaderMap, Json(input)
 #[derive(Deserialize)]
 struct AnswerInput {
     step: u32,
-    value: usize,
+    value: i64,
 }
 
 async fn answer(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<AnswerInput>) -> AppResult<StatusCode> {
@@ -265,6 +267,18 @@ struct Joker {
 async fn joker(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Joker>) -> AppResult<StatusCode> {
     let (code, token) = signed_in(&spiele, &headers)?;
     spiele.change(&code, |g| g.pass(&token, input.step, input.to))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Taps {
+    step: u32,
+    taps: u32,
+}
+
+async fn tap(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Taps>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.change(&code, |g| g.tap(&token, input.step, input.taps, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -311,9 +325,10 @@ async fn live(State(spiele): State<Spiele>, headers: HeaderMap) -> Response {
 fn view(g: &Game, p: &Player) -> Value {
     let mut out = json!({
         "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused,
-        "sips": g.rules.sips, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len() },
+        "sips": g.sips(), "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len() },
     });
     if g.is_writing() {
+        out["estimates"] = json!(g.rules.estimates);
         out["early"] = json!(g.phase == Phase::Lobby);
         out["tasks"] = p.tasks.iter().map(|t| {
             let c = &g.categories[t.category];
@@ -323,17 +338,28 @@ fn view(g: &Game, p: &Player) -> Value {
         out["ready"] = json!(p.is_ready());
         return out;
     }
+    if let Some(me) = g.duel.iter().find(|d| d.id == p.id) {
+        out["duel"] = json!({ "taps": me.taps, "won": !g.duel_losers().contains(&p.id) });
+    }
+    if g.phase == Phase::Ereignis {
+        out["event"] = json!(g.event);
+    }
+    if g.phase == Phase::Duellende {
+        out["me"]["sips_now"] = json!(p.sips_now);
+        out["me"]["task_now"] = json!(p.task_now);
+    }
     let Some(q) = g.question() else { return out };
     out["category"] = json!(g.categories[q.category].title);
     let mine = q.author == p.id;
     match g.phase {
         Phase::Frage => {
-            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "mine": mine });
+            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
         }
         Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {
-            out["question"] = json!({ "title": q.title, "solution": q.options[q.correct], "mine": mine });
+            out["question"] = json!({ "title": q.title, "solution": q.options.get(q.correct), "number": q.number, "mine": mine });
             out["me"]["right"] = json!(p.right);
+            out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             out["me"]["gained"] = json!(p.gained);
             if g.phase == Phase::Ergebnis {
                 return out;

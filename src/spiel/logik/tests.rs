@@ -24,7 +24,7 @@ fn write_all(g: &mut Game) {
     for i in 1..=g.players.len() {
         let token = format!("t{i}");
         for slot in 0..g.by_token(&token).unwrap().tasks.len() {
-            let d = Draft { title: format!("Frage {i}/{slot}"), options: ["richtig", "b", "c", "d"].map(String::from).to_vec(), correct: 0, image: None };
+            let d = Draft { title: format!("Frage {i}/{slot}"), options: ["richtig", "b", "c", "d"].map(String::from).to_vec(), correct: 0, image: None, number: None };
             g.write_question(&token, slot, d).unwrap();
         }
         g.write_penalty(&token, &format!("W{i}"), &format!("P{i}")).unwrap();
@@ -34,7 +34,7 @@ fn write_all(g: &mut Game) {
 /// Spiel mit einer Frage je Person, bei der ersten offenen Frage.
 fn playing(players: usize, rounds: usize) -> Game {
     let mut g = lobby(players);
-    g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, vote: false, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, vote: false, surprises: 0, ..Rules::default() }).unwrap();
     explain(&mut g);
     write_all(&mut g);
     step(&mut g, 0);
@@ -62,7 +62,7 @@ fn guessers(g: &Game) -> Vec<String> {
 }
 
 fn say(g: &mut Game, token: &str, right: bool, at: i64) {
-    let correct = g.question().unwrap().correct;
+    let correct = g.question().unwrap().correct as i64;
     g.answer(token, g.step, if right { correct } else { (correct + 1) % 4 }, at).unwrap();
 }
 
@@ -107,7 +107,7 @@ fn kategorien_sind_gleich_verteilt_und_je_spieler_verschieden() {
 #[test]
 fn fragen_werden_geprueft_und_gemischt() {
     let mut g = lobby(2);
-    let d = |options: [&str; 4], correct| Draft { title: "?".into(), options: options.map(String::from).to_vec(), correct, image: None };
+    let d = |options: [&str; 4], correct| Draft { title: "?".into(), options: options.map(String::from).to_vec(), correct, image: None, number: None };
     assert!(g.write_question("t1", 0, d(["a", "b", "c", "d"], 0)).is_err(), "noch nicht dran");
     explain(&mut g);
     assert!(g.write_question("t1", 0, d(["a", "A ", "c", "d"], 0)).is_err());
@@ -201,7 +201,7 @@ fn eigene_strafen_zuerst_dann_der_vorrat() {
 #[test]
 fn ganzes_spiel_mit_zwanzig_leuten_kommt_ans_ende() {
     let mut g = lobby(20);
-    g.set_rules(Rules { per_player: 3, vote: false, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { per_player: 3, vote: false, surprises: 0, ..Rules::default() }).unwrap();
     explain(&mut g);
     write_all(&mut g);
     step(&mut g, 0);
@@ -448,7 +448,7 @@ fn letzte_frage_zaehlt_doppelt_und_dann_kommen_die_preise() {
 #[test]
 fn vorab_schreiben_behaelt_was_fertig_ist() {
     let mut g = lobby(2);
-    let d = || Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: None };
+    let d = || Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: None, number: None };
     assert!(g.write_question("t1", 0, d()).is_err(), "nur wenn es eingestellt ist");
     g.set_rules(Rules { early: true, per_player: 3, ..Rules::default() }).unwrap();
     g.join("t3".into(), "Spät", true, 0).unwrap();
@@ -467,11 +467,115 @@ fn vorab_schreiben_behaelt_was_fertig_ist() {
 fn fotos_nur_aus_dem_eigenen_vorrat() {
     let mut g = lobby(2);
     explain(&mut g);
-    let d = Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: Some("foto".into()) };
+    let d = Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: Some("foto".into()), number: None };
     assert!(g.write_question("t1", 0, d.clone()).is_err());
     g.players[0].uploads.push("foto".into());
     g.write_question("t1", 0, d).unwrap();
     step(&mut g, 0);
     assert_eq!(g.questions[0].image.as_deref(), Some("foto"));
     assert!(g.images().any(|i| i == "foto"));
+}
+
+/// Fünf Leute, jeder mit einer Schätzfrage, Lösung 100.
+fn estimating() -> (Game, Vec<String>) {
+    let mut g = lobby(5);
+    g.set_rules(Rules { rounds: 1, per_player: 1, vote: false, surprises: 0, sips: 3, ..Rules::default() }).unwrap();
+    explain(&mut g);
+    for i in 1..=5 {
+        let d = Draft { title: "Wie viele?".into(), options: vec![], correct: 0, image: None, number: Some(Number { value: 100, unit: " Stück ".into() }) };
+        g.write_question(&format!("t{i}"), 0, d).unwrap();
+    }
+    step(&mut g, 0);
+    step(&mut g, 0);
+    let who = guessers(&g);
+    (g, who)
+}
+
+#[test]
+fn schaetzfrage_naechster_gewinnt_weitester_trinkt() {
+    let (mut g, who) = estimating();
+    assert_eq!(g.ends_at - g.opens_at, 25_000, "mehr Zeit zum Tippen");
+    for (t, v) in who.iter().zip([90, 111, -500]) { g.answer(t, g.step, v, 4_000).unwrap(); }
+    assert!(g.answer(&who[3], g.step, i64::MIN + 1, 4_000).is_err());
+    g.close();
+    let p = |i: usize| g.by_token(&who[i]).unwrap();
+    assert_eq!([p(0).gained, p(1).gained, p(2).gained, p(3).gained], [1000, 750, 500, 0]);
+    assert_eq!(g.winner().unwrap().token, who[0]);
+    assert_eq!((p(3).sips, p(2).sips), (3, 0), "wer nichts sagt, liegt am weitesten daneben");
+    assert!(g.victims.is_empty());
+    step(&mut g, 0);
+    assert_eq!(g.phase, Phase::Prost);
+
+    // Niemand schätzt: Alle trinken, niemand bekommt Punkte.
+    let (mut g, _) = estimating();
+    g.close();
+    assert_eq!((g.players.iter().map(|p| p.score).sum::<u32>(), g.players.iter().filter(|p| p.sips == 3).count()), (0, 4));
+    // Alle gleich gut: niemand trinkt.
+    let (mut g, who) = estimating();
+    for t in &who { g.answer(t, g.step, 101, 4_000).unwrap(); }
+    g.close();
+    assert!(g.players.iter().all(|p| p.sips == 0));
+}
+
+#[test]
+fn schaetzfragen_lassen_sich_abschalten() {
+    let mut g = lobby(2);
+    g.set_rules(Rules { estimates: false, ..Rules::default() }).unwrap();
+    explain(&mut g);
+    let d = Draft { title: "?".into(), options: vec![], correct: 0, image: None, number: Some(Number { value: 1, unit: String::new() }) };
+    assert!(g.write_question("t1", 0, d).is_err());
+}
+
+#[test]
+fn duell_im_schnelltippen() {
+    let mut g = playing(4, 1);
+    for p in &mut g.players { p.online = 1; }
+    g.rules = Rules { surprises: 1, events: false, ..g.rules };
+    g.close();
+    to_question_or(&mut g, Phase::Duell);
+    // Die erste Frage hat noch Ruhe, die Überraschung kommt nach der zweiten.
+    if g.phase == Phase::Frage { g.close(); to_question_or(&mut g, Phase::Duell); }
+    assert_eq!(g.phase, Phase::Duell);
+    let [a, b] = [0, 1].map(|i| g.player(g.duel[i].id).unwrap().clone());
+    step(&mut g, 0);
+    assert!(!g.is_due(11_000) && g.is_due(11_600));
+    g.tap(&a.token, g.step, 500, 4_000).unwrap();
+    assert_eq!(g.duel[0].taps, 20, "höchstens 20 je Sekunde");
+    g.tap(&a.token, g.step, 30, 5_000).unwrap();
+    g.tap(&a.token, g.step, 10, 5_000).unwrap();
+    g.tap(&b.token, g.step, 12, 5_000).unwrap();
+    let other = g.players.iter().find(|p| p.id != a.id && p.id != b.id).unwrap().token.clone();
+    assert!(g.tap(&other, g.step, 1, 5_000).is_err());
+    g.close();
+    assert_eq!((g.phase, g.duel_losers()), (Phase::Duellende, vec![b.id]));
+    assert_eq!(g.player(a.id).unwrap().score, a.score + 300);
+    assert_eq!(g.player(b.id).unwrap().sips, b.sips + 2);
+    step(&mut g, 0);
+    assert!(g.duel.is_empty() && g.players.iter().all(|p| p.sips_now == 0));
+}
+
+fn to_question_or(g: &mut Game, phase: Phase) {
+    while g.phase != Phase::Frage && g.phase != phase { step(g, 0); }
+}
+
+#[test]
+fn ereignisse() {
+    let mut g = playing(4, 1);
+    g.happen(Event::Doppelt, 0);
+    step(&mut g, 0);
+    assert_eq!((g.phase, g.sips(), g.rest_sips()), (Phase::Frage, 4, 2));
+    g.close();
+    to_penalties(&mut g, 0);
+    let id = g.victims[0];
+    let before = g.player(id).unwrap().score;
+    g.choose(g.step, Penalty::Pflicht).unwrap();
+    step(&mut g, 0);
+    assert_eq!(g.player(id).unwrap().score, before + 2 * COURAGE);
+    while g.phase == Phase::Strafe || g.phase == Phase::Prost { step(&mut g, 0); }
+    assert!(!g.doubled, "gilt nur für eine Frage");
+    g.happen(Event::Regel, 5_000);
+    assert_eq!(g.house_rule.as_ref().unwrap().until, 605_000);
+    let before: u32 = g.players.iter().map(|p| p.sips).sum();
+    g.happen(Event::Runde, 0);
+    assert_eq!(g.players.iter().map(|p| p.sips).sum::<u32>(), before + 4);
 }
