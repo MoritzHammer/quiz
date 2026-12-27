@@ -31,13 +31,17 @@ function penalty(rules) {
 }
 
 const steps = (rules) => [
-  ['Denkt euch was aus', `Jeder schreibt am Handy ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} mit vier Antworten, dazu eine Wahrheit und eine Pflicht für die anderen.`],
-  ['Tippt', `Die Frage steht hier, getippt wird am Handy. Ihr habt ${rules.seconds} Sekunden. Wer die Frage geschrieben hat, setzt aus.`],
-  ['Sammelt Punkte', 'Je schneller richtig, desto mehr. Auch eine gute Frage bringt Punkte: Jemand muss sie wissen und jemand nicht.'],
+  ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} mit vier Antworten, dazu eine Wahrheit und eine Pflicht.`],
+  ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.`],
   ['Wer falsch liegt, zahlt', penalty(rules)],
-  ...(rules.losers ? [['Wahrheit, Pflicht oder trinken', `Was euch trifft, hat jemand von euch geschrieben. Mitmachen bringt 200 Punkte. Wer nicht will, trinkt ${sipsText(rules.sips)}, gern auch ohne Alkohol.`]] : []),
+  ...(rules.losers ? [
+    ['Wahrheit, Pflicht oder trinken', `Mitmachen bringt 200 Punkte. Wer kneift, trinkt ${sipsText(rules.sips)}. Ohne Alkohol gibt es stattdessen eine kleine Aufgabe.`],
+    ...(rules.vote ? [['Die Gruppe urteilt', 'Alle stimmen am Handy ab, ob es geschafft ist. Wenn nicht, wird getrunken.']] : []),
+    ...(rules.joker ? [['Ein Joker für jeden', 'Einmal am Abend darfst du deine Strafe an jemand anderen weitergeben.']] : []),
+  ] : []),
+  ...(rules.finale ? [['Bis zum Schluss', 'Die letzte Frage zählt doppelt.']] : []),
 ];
 
-/** step: nur der erste Punkt ist zu sehen, die anderen deckt der Knopf „Weiter“ auf. */
-export const rulesList = (rules, step = false) => html`<ol class="rules">${steps(rules).map(([title, text], i) => html`
-  <li class="rule" ${step && i ? html`hidden` : ''}>${shape(i % 4)}<div><strong>${title}</strong><p class="body-copy">${text}</p></div></li>`)}</ol>`;
+/** single: ein Punkt nach dem anderen, der Knopf „Weiter“ blättert. */
+export const rulesList = (rules, single = false) => html`<ol class="rules ${single ? 'is-single' : ''}">${steps(rules).map(([title, text], i) => html`
+  <li class="rule" ${single ? html`data-turn` : ''} ${single && i ? html`hidden` : ''}>${shape(i % 4)}<div><strong>${title}</strong><p class="body-copy">${text}</p></div></li>`)}</ol>`;

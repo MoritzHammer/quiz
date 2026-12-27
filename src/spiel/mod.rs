@@ -33,6 +33,13 @@ pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
+/// Schlüssel eines Handys, nicht zu erraten.
+fn new_token() -> AppResult<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("Zufall: {e}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 struct Entry {
     game: Game,
     changed: watch::Sender<()>,
@@ -98,8 +105,11 @@ impl Spiele {
         {
             let mut games = self.lock();
             for e in games.values_mut() {
-                if e.game.is_due(now) {
+                let due = e.game.is_due(now);
+                if due {
                     e.game.close();
+                }
+                if e.game.count_down(now) || due {
                     e.dirty = true;
                     e.changed.send_replace(());
                 }

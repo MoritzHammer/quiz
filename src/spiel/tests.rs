@@ -30,8 +30,8 @@ impl Phone {
 #[tokio::test]
 async fn ein_abend_ueber_die_api() {
     let (_, app, _, spiele) = crate::build(config("abend")).await.unwrap();
-    assert_eq!(call(&app, "alice", "POST", "/api/spiel", None).await.0, 204);
-    assert_eq!(call(&app, "alice", "POST", "/api/spiel", None).await.0, 409, "läuft schon");
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 204);
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 409, "läuft schon");
     let (_, now) = call(&app, "alice", "GET", "/api/spiel", None).await;
     let code = now["game"]["code"].as_str().unwrap().to_string();
 
@@ -60,13 +60,22 @@ async fn ein_abend_ueber_die_api() {
     spiele.tick(super::now()).await.unwrap();
     assert_eq!(spiele.read(&code, |g| Some(g.phase)), Some(logik::Phase::Ergebnis));
     next(5).await;
+    assert_eq!(spiele.read(&code, |g| Some(g.phase)), Some(logik::Phase::Strafe), "bei nur einem braucht es keine Auslosung");
     let victim = spiele.read(&code, |g| g.victim().map(|p| p.name.clone())).unwrap();
     let (loser, other) = if victim == "Anna" { (&a, &b) } else { (&b, &a) };
     assert_eq!(loser.post(&app, "/mit/api/erledigt", json!({ "step": 6 })).await, 409, "erst wählen");
     assert_eq!(other.post(&app, "/mit/api/strafe", json!({ "step": 6, "kind": "trinken" })).await, 409, "nicht dran");
     assert_eq!(loser.post(&app, "/mit/api/strafe", json!({ "step": 6, "kind": "pflicht" })).await, 204);
     assert_eq!(spiele.read(&code, |g| g.choice.clone()).unwrap().text, "Hüpfen");
+    assert_eq!(loser.post(&app, "/mit/api/erledigt", json!({ "step": 6 })).await, 409, "erst urteilen die anderen");
+    assert_eq!(loser.post(&app, "/mit/api/urteil", json!({ "step": 6, "ok": true })).await, 409);
+    assert_eq!(other.post(&app, "/mit/api/urteil", json!({ "step": 6, "ok": true })).await, 204);
     assert_eq!(loser.post(&app, "/mit/api/erledigt", json!({ "step": 6 })).await, 204);
+    // In der Pause wirkt kein Knopf.
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel/pause", Some(json!({ "on": true }))).await.0, 204);
+    let step = spiele.read(&code, |g| Some(g.step)).unwrap();
+    assert_eq!(next(step).await.0, 409);
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel/pause", Some(json!({ "on": false }))).await.0, 204);
     assert_eq!(spiele.read(&code, |g| Some((g.phase, g.index))), Some((logik::Phase::Frage, 1)));
 }
 
@@ -74,7 +83,7 @@ async fn ein_abend_ueber_die_api() {
 async fn neustart_mitten_im_spiel() {
     let config = config("neustart");
     let (kit, app, _, spiele) = crate::build(config.clone()).await.unwrap();
-    call(&app, "alice", "POST", "/api/spiel", None).await;
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
     let code = spiele.code_of(1).unwrap();
     let phone = Phone::join(&app, &spiele, &code, "Anna").await;
     spiele.tick(now()).await.unwrap();
@@ -92,7 +101,7 @@ async fn neustart_mitten_im_spiel() {
 #[tokio::test]
 async fn jeder_steuert_nur_sein_spiel_und_konto_loeschen_raeumt_auf() {
     let (_, app, _, spiele) = crate::build(config("eigenes")).await.unwrap();
-    call(&app, "alice", "POST", "/api/spiel", None).await;
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
     let code = spiele.code_of(1).unwrap();
     Phone::join(&app, &spiele, &code, "Anna").await;
     assert_eq!(call(&app, "bob", "GET", "/api/spiel", None).await.1["game"], Value::Null);
@@ -109,7 +118,7 @@ async fn jeder_steuert_nur_sein_spiel_und_konto_loeschen_raeumt_auf() {
 #[tokio::test]
 async fn profilbild_nur_als_bild_und_nur_aus_laufenden_spielen() {
     let (kit, app, _, spiele) = crate::build(config("bild")).await.unwrap();
-    call(&app, "alice", "POST", "/api/spiel", None).await;
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
     let code = spiele.code_of(1).unwrap();
     let phone = Phone::join(&app, &spiele, &code, "Anna").await;
     let upload = |kind: &'static str, body: Vec<u8>| {
@@ -128,4 +137,27 @@ async fn profilbild_nur_als_bild_und_nur_aus_laufenden_spielen() {
     assert_eq!(call(&guests, "alice", "GET", "/api/spiel", None).await.0, 404);
     call(&app, "alice", "DELETE", "/api/spiel", None).await;
     assert_eq!(raw(&app, "", "GET", &format!("/mit/bild/{id}"), None).await.0, 404);
+}
+
+#[tokio::test]
+async fn leerer_akku_weiter_mit_einem_anderen_handy() {
+    let (_, app, _, spiele) = crate::build(config("akku")).await.unwrap();
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({ "midnight": now() + 30_000 }))).await;
+    let code = spiele.code_of(1).unwrap();
+    let old = Phone::join(&app, &spiele, &code, "Anna").await;
+    let connection = spiele.connect(&code, old.cookie.rsplit('.').next().unwrap());
+    let seats = format!("/mit/api/plaetze?code={}", code.to_lowercase());
+    assert_eq!(raw(&app, "", "GET", &seats, None).await.1, json!([]), "wer verbunden ist, wird nicht angeboten");
+    let back = json!({ "code": code, "id": 1 });
+    assert_eq!(raw(&app, "", "POST", "/mit/api/zurueck", Some(back.clone())).await.0, 409);
+    assert_eq!(call(&app, "bob", "POST", "/api/spiel/spieler/1/frei", None).await.0, 404);
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel/spieler/1/frei", None).await.0, 204);
+    assert_eq!(raw(&app, "", "GET", &seats, None).await.1[0]["name"], json!("Anna"));
+    assert_eq!(raw(&app, "", "POST", "/mit/api/zurueck", Some(back)).await.0, 204);
+    drop(connection);
+    assert_eq!(raw(&app, &old.cookie, "GET", "/mit/api/ich", None).await.1["code"], Value::Null, "das alte Handy ist draußen");
+    assert_eq!(raw(&app, "", "GET", "/mit/api/plaetze?code=XXXX", None).await.1, json!([]));
+    // Eine halbe Minute vor Mitternacht hält der Takt das Spiel von selbst an.
+    spiele.tick(now()).await.unwrap();
+    assert!(spiele.read(&code, |g| g.paused).unwrap().until.is_some());
 }

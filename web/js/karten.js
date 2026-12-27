@@ -4,12 +4,13 @@ import { $, html, render } from '/kit/js/dom.js';
 import { haptic } from '/kit/js/touch.js';
 import { openModal, toast } from '/kit/js/ui.js';
 
-export const KINDS = { kategorie: 'Kategorie', wahrheit: 'Wahrheit', pflicht: 'Pflicht' };
-const PLURAL = { kategorie: 'Kategorien', wahrheit: 'Wahrheit', pflicht: 'Pflicht' };
+export const KINDS = { kategorie: 'Kategorie', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol' };
+const PLURAL = { kategorie: 'Kategorien', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol' };
 const INFO = {
   kategorie: 'Jeder denkt sich Fragen zu zufälligen Kategorien aus. Der Hinweis steht dabei am Handy.',
   wahrheit: 'Vorrat, falls die Fragen der Mitspieler ausgehen.',
   pflicht: 'Vorrat, falls die Aufgaben der Mitspieler ausgehen.',
+  ersatz: 'Kleine Aufgaben für alle, die ohne Alkohol spielen. Sie machen das, statt zu trinken.',
 };
 
 export async function cardsView({ root, query, signal }) {

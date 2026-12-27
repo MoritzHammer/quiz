@@ -12,7 +12,7 @@ use qrcode::{render::svg, QrCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Game, Penalty, Phase, Rules}, now, Spiele};
+use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, Spiele};
 use crate::karten;
 
 pub fn routes(spiele: Spiele) -> Router {
@@ -22,7 +22,9 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/regeln", put(rules))
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
+        .route("/spiel/pause", post(pause))
         .route("/spiel/spieler/{id}", delete(kick))
+        .route("/spiel/spieler/{id}/frei", post(release))
         .route("/spiel/qr.svg", get(qr))
         .with_state(spiele)
 }
@@ -32,13 +34,23 @@ async fn current(State(spiele): State<Spiele>, user: CurrentUser) -> Json<Value>
     Json(json!({ "game": game }))
 }
 
+#[derive(Default, Deserialize)]
+struct Create {
+    /// Der Jahreswechsel in der Zeitzone des großen Bildschirms, Millisekunden seit 1970.
+    midnight: Option<i64>,
+}
+
 /// Ein laufendes Spiel muss man erst beenden, damit es niemand aus Versehen ersetzt.
-async fn create(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<StatusCode> {
+async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<StatusCode> {
     let (categories, dares) = karten::for_game(&spiele.kit, &user).await?;
     if categories.is_empty() {
         return Err(AppError::bad("Es gibt keine Kategorien. Leg unter Karten mindestens eine an."));
     }
-    spiele.insert(user.id, |code| Game::new(code, user.id, categories, dares))?;
+    spiele.insert(user.id, |code| {
+        let mut game = Game::new(code, user.id, categories, dares);
+        game.midnight = input.midnight;
+        game
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -78,6 +90,29 @@ async fn kick(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u3
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct PauseInput {
+    on: bool,
+    /// Nur den Countdown zeigen, zum Ausprobieren.
+    #[serde(default)]
+    trial: bool,
+}
+
+async fn pause(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<PauseInput>) -> AppResult<StatusCode> {
+    spiele.change(&own(&spiele, &user)?, |g| {
+        if input.on { g.pause(input.trial, now()) } else { g.resume(now()) }
+        Ok(())
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Handy leer oder verloren: Der Platz wird frei, damit ein anderes Handy damit weiterspielen kann.
+async fn release(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
+    let token = new_token()?;
+    spiele.change(&own(&spiele, &user)?, |g| g.release(id, token))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn end(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<StatusCode> {
     spiele.remove(user.id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -114,8 +149,8 @@ fn view(g: &Game, link: &str) -> Value {
         .iter()
         .map(|p| {
             json!({
-                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "online": p.online > 0, "sips": p.sips,
-                "ready": p.is_ready(),
+                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "online": p.online > 0, "alcohol": p.alcohol,
+                "ready": p.is_ready(), "task": if g.phase == Phase::Prost { &p.task_now } else { "" },
             })
         })
         .collect();
@@ -124,12 +159,15 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "max_rounds": g.categories.len(), "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(),
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight,
     });
+    if g.phase == Phase::Preise {
+        out["prizes"] = json!(g.prizes());
+    }
     let Some(q) = g.question() else { return out };
     let category = &g.categories[q.category];
     out["category"] = json!({ "title": category.title, "hint": category.hint, "questions": g.questions.iter().filter(|o| o.category == q.category).count() });
-    if !matches!(g.phase, Phase::Frage | Phase::Ergebnis | Phase::Strafe) {
+    if !matches!(g.phase, Phase::Frage | Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost) {
         return out;
     }
     let guessers = || g.players.iter().filter(|p| Some(p.id) != author);
@@ -144,11 +182,20 @@ fn view(g: &Game, link: &str) -> Value {
     out["question"]["author_id"] = json!(q.author);
     out["question"]["votes"] = (0..q.options.len()).map(|i| json!(g.votes_for(i))).collect();
     out["winner"] = json!(g.winner().map(|p| json!({ "id": p.id, "name": p.name, "gained": p.gained })));
-    out["wrong"] = guessers().filter(|p| !p.right).map(|p| json!(p.id)).collect();
+    out["right"] = json!(guessers().filter(|p| p.right).count());
+    if g.phase == Phase::Ergebnis {
+        return out;
+    }
     out["victims"] = json!(g.victims);
-    out["drinkers"] = g.players.iter().filter(|p| p.sips_now > 0).map(|p| json!(p.id)).collect();
+    if g.phase == Phase::Prost {
+        out["drinkers"] = g.players.iter().filter(|p| p.sips_now > 0).map(|p| json!(p.id)).collect();
+    }
     if let Some(v) = g.victim().filter(|_| g.phase == Phase::Strafe) {
-        out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": v.alcohol, "choice": g.choice });
+        out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": v.alcohol, "choice": g.choice, "failed": g.failed, "passed_by": g.passed_by.and_then(|id| g.player(id)).map(|p| &p.name) });
+        if g.is_voting() {
+            let yes = g.votes.iter().filter(|v| v.1).count();
+            out["votes"] = json!({ "yes": yes, "no": g.votes.len() - yes, "verdict": g.verdict() });
+        }
     }
     out
 }

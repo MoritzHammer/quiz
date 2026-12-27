@@ -29,3 +29,9 @@
 .verdict--wrong { background: var(--red); color: var(--on-color); }
 .verdict--calm { background: var(--surface); }
 .dare-text { font-family: var(--font-serif); font-size: var(--title-md); line-height: 1.15; overflow-wrap: anywhere; }
+
+.votes .option { justify-content: center; }
+.votes .option[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.seats { display: flex; flex-wrap: wrap; gap: var(--space-2); --face: 28px; }
+.phone-clock { font-family: var(--font-display); font-size: clamp(5rem, 28vw, 10rem); /* kit-ok: Countdown zu Mitternacht */ font-weight: 900; font-variant-numeric: tabular-nums; }
+.phone-clock.is-over { font-size: var(--title-lg); }

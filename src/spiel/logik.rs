@@ -1,8 +1,16 @@
 //! Regeln des Spiels, ohne Netz und Datenbank. Zeiten sind Millisekunden seit 1970 und kommen immer von außen.
 //!
 //! Ablauf: Lobby, Erklärung, Schreiben (jeder denkt sich Fragen und Strafen aus), dann je Kategorie ihre Fragen. Nach jeder Frage
-//! kommt das Ergebnis und einer nach dem anderen seine Strafe, nach jeder Kategorie die Rangliste.
+//! kommt das Ergebnis und einer nach dem anderen seine Strafe, nach jeder Kategorie die Rangliste. Nach der letzten Frage
+//! gibt es erst die Preise, dann die Siegerehrung.
 
+mod frage;
+mod pause;
+mod preise;
+mod schreiben;
+mod strafe;
+
+pub use pause::Pause;
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
@@ -27,9 +35,15 @@ pub enum Phase {
     Schreiben,
     Kategorie,
     Frage,
+    /// Nur die Lösung. Wen es trifft, kommt danach.
     Ergebnis,
+    /// Wer der Reihe nach dran ist. Bei nur einem geht es gleich zur Strafe.
+    Auslosung,
     Strafe,
+    /// Die übrigen Falschtipper trinken, alle zusammen.
+    Prost,
     Rangliste,
+    Preise,
     Ende,
 }
 
@@ -39,9 +53,12 @@ pub enum Penalty {
     Wahrheit,
     Pflicht,
     Trinken,
+    /// Kleine Aufgabe statt Trinken, für alle ohne Alkohol. Man wählt sie nicht, sie steckt in `Trinken`.
+    Ersatz,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Rules {
     /// So viele Kategorien werden gespielt.
     pub rounds: usize,
@@ -56,11 +73,20 @@ pub struct Rules {
     /// So viel trinken die übrigen Falschtipper sofort.
     pub rest_sips: u32,
     pub seconds: i64,
+    /// Gruppen-Urteil: Die anderen stimmen ab, ob Wahrheit oder Pflicht geschafft ist.
+    pub vote: bool,
+    /// Jeder darf einmal am Abend seine Strafe weitergeben.
+    pub joker: bool,
+    /// Die letzte Frage zählt doppelt.
+    pub finale: bool,
+    pub prizes: bool,
+    /// Pause mit Countdown kurz vor Mitternacht.
+    pub midnight: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15 }
+        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true }
     }
 }
 
@@ -85,6 +111,11 @@ pub struct Question {
     pub title: String,
     pub options: Vec<String>,
     pub correct: usize,
+    /// So viele konnten antworten, und so viele davon lagen falsch.
+    #[serde(default)]
+    pub asked: u32,
+    #[serde(default)]
+    pub wrong: u32,
 }
 
 /// Ein Auftrag aus der Überlegungsphase: eine Frage zu dieser Kategorie.
@@ -110,6 +141,7 @@ pub struct Dare {
     pub used: u32,
 }
 
+/// Bei `Trinken` ist `text` leer, außer für alle ohne Alkohol: Dann steht dort ihre kleine Aufgabe.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Choice {
     pub kind: Penalty,
@@ -122,7 +154,8 @@ pub struct Answer {
     pub at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Player {
     pub id: u32,
     pub token: String,
@@ -144,6 +177,13 @@ pub struct Player {
     /// Alle Schlucke des Abends, und die sofort nach dieser Frage.
     pub sips: u32,
     pub sips_now: u32,
+    /// Kleine Aufgabe nach dieser Frage, statt `sips_now`.
+    pub task_now: String,
+    pub joker_used: bool,
+    /// Für die Preise: schnellste richtige Antwort, längste Serie, durchgezogene Strafen.
+    pub best_ms: Option<i64>,
+    pub best_streak: u32,
+    pub brave: u32,
     /// Offene Verbindungen, gilt nur im laufenden Programm.
     #[serde(skip)]
     pub online: u32,
@@ -172,6 +212,20 @@ pub struct Game {
     /// Wer noch bestraft wird, der Erste ist gerade dran.
     pub victims: Vec<u32>,
     pub choice: Option<Choice>,
+    /// Urteile der anderen über die laufende Strafe: wer, und ob geschafft.
+    #[serde(default)]
+    pub votes: Vec<(u32, bool)>,
+    /// Die Gruppe hat „nicht geschafft“ gesagt, deshalb wird getrunken.
+    #[serde(default)]
+    pub failed: bool,
+    /// Wer die laufende Strafe mit dem Joker weitergegeben hat.
+    #[serde(default)]
+    pub passed_by: Option<u32>,
+    #[serde(default)]
+    pub paused: Option<Pause>,
+    /// Der Moment, auf den der Countdown läuft. `None`, wenn er vorbei ist oder es keinen gibt.
+    #[serde(default)]
+    pub midnight: Option<i64>,
     dares: Vec<Dare>,
     next_id: u32,
 }
@@ -208,7 +262,8 @@ impl Game {
         let dares = dares.into_iter().map(|(kind, text)| Dare { kind, text, by: None, used: 0 }).collect();
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
-            players: Vec::new(), victims: Vec::new(), choice: None, dares, next_id: 1,
+            players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
+            passed_by: None, paused: None, midnight: None, dares, next_id: 1,
         }
     }
 
@@ -225,7 +280,15 @@ impl Game {
     }
 
     pub fn victim(&self) -> Option<&Player> {
-        self.victims.first().and_then(|id| self.players.iter().find(|p| p.id == *id))
+        self.victims.first().and_then(|id| self.player(*id))
+    }
+
+    pub fn player(&self, id: u32) -> Option<&Player> {
+        self.players.iter().find(|p| p.id == id)
+    }
+
+    fn player_mut(&mut self, id: u32) -> Option<&mut Player> {
+        self.players.iter_mut().find(|p| p.id == id)
     }
 
     /// Platz in der Wertung ab 1. Gleiche Punkte sind derselbe Platz.
@@ -243,6 +306,15 @@ impl Game {
 
     pub fn is_last(&self) -> bool {
         self.index + 1 >= self.questions.len()
+    }
+
+    fn somebody_drinks(&self) -> bool {
+        self.players.iter().any(|p| p.sips_now > 0 || !p.task_now.is_empty())
+    }
+
+    /// Zählt die laufende Frage doppelt?
+    pub fn is_double(&self) -> bool {
+        self.rules.finale && self.questions.len() > 1 && self.is_last()
     }
 
     fn ends_category(&self) -> bool {
@@ -267,18 +339,38 @@ impl Game {
             return Err(AppError::Conflict("Dieses Spiel ist schon vorbei.".into()));
         }
         if self.players.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
-            return Err(AppError::Conflict("Diesen Namen gibt es schon. Nimm einen anderen.".into()));
+            return Err(AppError::Conflict("Diesen Namen gibt es schon. Warst du das, steig unten wieder ein. Sonst nimm einen anderen.".into()));
         }
         if self.players.len() >= MAX_PLAYERS {
             return Err(AppError::Conflict(format!("Das Spiel ist voll, mehr als {MAX_PLAYERS} gehen nicht.")));
         }
         // Wer in der Überlegungsphase dazukommt, schreibt noch mit. Danach spielt man nur.
         let tasks = if self.phase == Phase::Schreiben { self.tasks() } else { Vec::new() };
-        self.players.push(Player {
-            id: self.next_id, token, name, alcohol, avatar: avatar % AVATARS, image: None, score: 0, streak: 0, tasks, truth: String::new(), dare: String::new(),
-            answer: None, right: false, gained: 0, punished: 0, sips: 0, sips_now: 0, online: 0,
-        });
+        self.players.push(Player { id: self.next_id, token, name, alcohol, avatar: avatar % AVATARS, tasks, ..Player::default() });
         self.next_id += 1;
+        Ok(())
+    }
+
+    /// Wer gerade kein Handy verbunden hat. Diese Plätze kann man mit einem anderen Handy übernehmen.
+    pub fn free_seats(&self) -> impl Iterator<Item = &Player> {
+        self.players.iter().filter(|p| p.online == 0)
+    }
+
+    /// Wiedereinstieg: Der Platz gehört ab jetzt dem neuen Schlüssel, Name und Punkte bleiben.
+    pub fn take_seat(&mut self, id: u32, token: String) -> AppResult<()> {
+        let player = self.player_mut(id).ok_or(AppError::NotFound)?;
+        if player.online > 0 {
+            return Err(AppError::Conflict(format!("{} spielt gerade an einem anderen Handy. Der große Bildschirm kann den Platz unter „Verwalten“ freigeben.", player.name)));
+        }
+        player.token = token;
+        Ok(())
+    }
+
+    /// Trennt das bisherige Handy, damit ein anderes den Platz übernehmen kann. `token` ist ein neuer, den niemand kennt.
+    pub fn release(&mut self, id: u32, token: String) -> AppResult<()> {
+        let player = self.player_mut(id).ok_or(AppError::NotFound)?;
+        player.token = token;
+        player.online = 0;
         Ok(())
     }
 
@@ -290,86 +382,16 @@ impl Game {
         }
         let current = self.victims.first() == Some(&id);
         self.victims.retain(|v| *v != id);
+        self.votes.retain(|v| v.0 != id);
         if self.phase == Phase::Strafe && current {
-            self.choice = None;
+            self.clear_penalty();
             self.step += 1;
             if self.victims.is_empty() {
-                self.after_penalties(now);
+                // Mitten in der Pause geöffnet, verschiebt sich die Frage mit dem Rest.
+                self.after_penalties(self.paused.as_ref().map_or(now, |p| p.at));
             }
         }
         Ok(())
-    }
-
-    /// Verschiedene Kategorien für einen Spieler, zuerst die, zu denen es bisher am wenigsten Fragen gibt.
-    fn tasks(&self) -> Vec<Task> {
-        let load = |c: usize| self.players.iter().flat_map(|p| &p.tasks).filter(|t| t.category == c).count();
-        let mut order: Vec<usize> = (0..self.rules.rounds).collect();
-        shuffle(&mut order);
-        order.sort_by_key(|c| load(*c));
-        order.truncate(self.rules.per_player);
-        order.into_iter().map(|category| Task { category, question: None }).collect()
-    }
-
-    fn writing(&mut self, token: &str) -> AppResult<&mut Player> {
-        if self.phase != Phase::Schreiben {
-            return Err(AppError::Conflict("Die Überlegungsphase ist vorbei.".into()));
-        }
-        self.by_token_mut(token).ok_or(AppError::NotFound)
-    }
-
-    pub fn write_question(&mut self, token: &str, slot: usize, draft: Draft) -> AppResult<()> {
-        let player = self.writing(token)?;
-        let task = player.tasks.get_mut(slot).ok_or(AppError::NotFound)?;
-        let options = draft.options.iter().map(|o| text(o, 60, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
-        if options.len() != 4 || draft.correct >= 4 {
-            return Err(AppError::bad("Es braucht vier Antworten, und eine davon ist richtig."));
-        }
-        let mut distinct: Vec<String> = options.iter().map(|o| o.to_lowercase()).collect();
-        distinct.sort();
-        distinct.dedup();
-        if distinct.len() != 4 {
-            return Err(AppError::bad("Zwei Antworten sind gleich."));
-        }
-        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct });
-        Ok(())
-    }
-
-    pub fn write_penalty(&mut self, token: &str, truth: &str, dare: &str) -> AppResult<()> {
-        let player = self.writing(token)?;
-        let (truth, dare) = (text(truth, 160, "Die Wahrheit")?, text(dare, 160, "Die Pflicht")?);
-        player.truth = truth;
-        player.dare = dare;
-        Ok(())
-    }
-
-    /// Eine Antwort gilt einmal und nur für die Frage, die gerade offen ist. Die eigene Frage beantwortet man nicht.
-    pub fn answer(&mut self, token: &str, step: u32, value: usize, now: i64) -> AppResult<()> {
-        if self.phase != Phase::Frage || self.step != step || now >= self.ends_at {
-            return Err(AppError::Conflict("Zu spät, die Zeit ist um.".into()));
-        }
-        if now < self.opens_at {
-            return Err(AppError::Conflict("Noch nicht, erst lesen.".into()));
-        }
-        if value >= 4 {
-            return Err(AppError::bad("Diese Antwort gibt es nicht."));
-        }
-        let author = self.questions[self.index].author;
-        let player = self.by_token_mut(token).ok_or(AppError::NotFound)?;
-        if player.id == author {
-            return Err(AppError::Conflict("Das ist deine eigene Frage.".into()));
-        }
-        if player.answer.is_some() {
-            return Err(AppError::Conflict("Du hast schon geantwortet.".into()));
-        }
-        player.answer = Some(Answer { value, at: now });
-        Ok(())
-    }
-
-    /// Zeit abgelaufen, oder alle Verbundenen haben geantwortet. Wessen Handy schläft, der hält niemanden auf.
-    pub fn is_due(&self, now: i64) -> bool {
-        let Some(q) = self.question().filter(|_| self.phase == Phase::Frage) else { return false };
-        now >= self.ends_at
-            || (self.players.iter().any(|p| p.answer.is_some()) && self.players.iter().all(|p| p.id == q.author || p.online == 0 || p.answer.is_some()))
     }
 
     /// Weiter zum nächsten Schritt. Kommt der Druck zu spät oder doppelt, passiert nichts, statt etwas zu überspringen.
@@ -377,6 +399,7 @@ impl Game {
         if self.step != step {
             return Ok(());
         }
+        self.running()?;
         match self.phase {
             Phase::Lobby => {
                 if self.players.len() < 2 {
@@ -393,184 +416,20 @@ impl Game {
             Phase::Schreiben => self.collect()?,
             Phase::Kategorie => self.open(now),
             Phase::Frage => { self.close(); return Ok(()); }
-            Phase::Ergebnis if self.victims.is_empty() => self.after_penalties(now),
-            Phase::Ergebnis => self.phase = Phase::Strafe,
+            Phase::Ergebnis if self.victims.len() > 1 => self.phase = Phase::Auslosung,
+            Phase::Prost => self.go_on(now),
+            Phase::Ergebnis | Phase::Auslosung if self.victims.is_empty() => self.after_penalties(now),
+            Phase::Ergebnis | Phase::Auslosung => self.phase = Phase::Strafe,
             Phase::Strafe => self.punish(now),
-            Phase::Rangliste if self.is_last() => self.phase = Phase::Ende,
             Phase::Rangliste => {
                 self.index += 1;
                 self.phase = Phase::Kategorie;
             }
+            Phase::Preise => self.phase = Phase::Ende,
             Phase::Ende => return Ok(()),
         }
         self.step += 1;
         Ok(())
-    }
-
-    /// Sammelt ein, was fertig ist, nach Kategorien geordnet und darin gemischt.
-    fn collect(&mut self) -> AppResult<()> {
-        let mut questions = Vec::new();
-        for p in &self.players {
-            let mut written: Vec<&Task> = p.tasks.iter().filter(|t| t.question.is_some()).collect();
-            shuffle(&mut written);
-            for (turn, t) in written.into_iter().enumerate() {
-                let Some(d) = &t.question else { continue };
-                // Die meisten schreiben die richtige Antwort zuerst hin.
-                let mut order = [0, 1, 2, 3];
-                shuffle(&mut order);
-                questions.push((turn, Question {
-                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(),
-                    options: order.iter().map(|i| d.options[*i].clone()).collect(),
-                    correct: order.iter().position(|i| *i == d.correct).unwrap_or(0),
-                }));
-            }
-        }
-        if questions.is_empty() {
-            return Err(AppError::Conflict("Es gibt noch keine einzige Frage.".into()));
-        }
-        shuffle(&mut questions);
-        // Wird nur ein Teil gespielt, kommt von jedem erst eine Frage dran, dann von jedem die zweite.
-        questions.sort_by_key(|(turn, _)| *turn);
-        if self.rules.questions > 0 {
-            questions.truncate(self.rules.questions);
-        }
-        let mut questions: Vec<Question> = questions.into_iter().map(|(_, q)| q).collect();
-        shuffle(&mut questions);
-        questions.sort_by_key(|q| q.category);
-        for p in &self.players {
-            for (kind, text) in [(Penalty::Wahrheit, &p.truth), (Penalty::Pflicht, &p.dare)] {
-                if !text.is_empty() {
-                    self.dares.push(Dare { kind, text: text.clone(), by: Some(p.id), used: 0 });
-                }
-            }
-        }
-        self.questions = questions;
-        self.index = 0;
-        self.phase = Phase::Kategorie;
-        Ok(())
-    }
-
-    fn open(&mut self, now: i64) {
-        self.phase = Phase::Frage;
-        self.opens_at = now + READING_MS;
-        self.ends_at = self.opens_at + self.rules.seconds * 1000;
-        self.victims.clear();
-        self.choice = None;
-        for p in &mut self.players {
-            p.answer = None;
-            p.right = false;
-            p.gained = 0;
-            p.sips_now = 0;
-        }
-    }
-
-    /// Richtig: 500 bis 1000 Punkte je nach Tempo, dazu 100 je weiterer richtiger Antwort in Folge, höchstens 500.
-    pub fn close(&mut self) {
-        let (correct, author) = (self.questions[self.index].correct, self.questions[self.index].author);
-        let (opens_at, limit) = (self.opens_at, (self.ends_at - self.opens_at).max(1) as f64);
-        for p in self.players.iter_mut().filter(|p| p.id != author) {
-            match p.answer.filter(|a| a.value == correct) {
-                Some(a) => {
-                    let left = 1.0 - (a.at - opens_at) as f64 / limit;
-                    p.right = true;
-                    p.gained = 500 + (500.0 * left.clamp(0.0, 1.0)).round() as u32 + 100 * p.streak.min(5);
-                    p.streak += 1;
-                }
-                None => p.streak = 0,
-            }
-        }
-        let right = self.players.iter().filter(|p| p.right).count();
-        // Es trifft zuerst, wen es bisher am seltensten getroffen hat, dann entscheidet der Zufall.
-        let mut wrong: Vec<(u32, u32)> = self.players.iter().filter(|p| !p.right && p.id != author).map(|p| (p.id, p.punished)).collect();
-        shuffle(&mut wrong);
-        wrong.sort_by_key(|w| w.1);
-        if right > 0 && !wrong.is_empty() {
-            if let Some(p) = self.players.iter_mut().find(|p| p.id == author) {
-                p.gained = AUTHOR;
-            }
-        }
-        let rest: Vec<u32> = wrong.split_off(self.rules.losers.min(wrong.len())).into_iter().map(|w| w.0).collect();
-        self.victims = wrong.into_iter().map(|w| w.0).collect();
-        for p in &mut self.players {
-            p.score += p.gained;
-            if self.victims.contains(&p.id) {
-                p.punished += 1;
-            }
-            if rest.contains(&p.id) {
-                p.sips_now = self.rules.rest_sips;
-                p.sips += p.sips_now;
-            }
-        }
-        self.phase = Phase::Ergebnis;
-        self.step += 1;
-    }
-
-    /// Wer die Frage gewonnen hat: der Schnellste unter den Richtigen.
-    pub fn winner(&self) -> Option<&Player> {
-        self.players.iter().filter(|p| p.right).min_by_key(|p| p.answer.map(|a| a.at))
-    }
-
-    /// Wahrheit, Pflicht oder Trinken. Von Wahrheit und Pflicht kann man nur noch zum Trinken wechseln.
-    pub fn choose(&mut self, step: u32, kind: Penalty) -> AppResult<()> {
-        if self.phase != Phase::Strafe || self.step != step {
-            return Err(AppError::Conflict("Diese Strafe ist schon vorbei.".into()));
-        }
-        if self.choice.as_ref().is_some_and(|c| kind != Penalty::Trinken || c.kind == Penalty::Trinken) {
-            return Err(AppError::Conflict("Die Wahl steht schon fest.".into()));
-        }
-        let victim = self.victims.first().copied().unwrap_or_default();
-        let text = match kind {
-            Penalty::Trinken => String::new(),
-            _ => self.draw(kind, victim),
-        };
-        self.choice = Some(Choice { kind, text });
-        Ok(())
-    }
-
-    /// Zuerst das Selbstgeschriebene, dann der Vorrat, dann von vorn. Nie das Eigene, außer es gibt sonst nichts.
-    fn draw(&mut self, kind: Penalty, victim: u32) -> String {
-        let mut order: Vec<usize> = (0..self.dares.len()).filter(|i| self.dares[*i].kind == kind).collect();
-        shuffle(&mut order);
-        order.sort_by_key(|i| {
-            let d = &self.dares[*i];
-            (d.by == Some(victim), d.used, d.by.is_none())
-        });
-        match order.first() {
-            Some(i) => {
-                self.dares[*i].used += 1;
-                self.dares[*i].text.clone()
-            }
-            None => "Die Runde denkt sich etwas aus.".into(),
-        }
-    }
-
-    /// Strafe erledigt, der Nächste ist dran. Ohne Wahl wird übersprungen.
-    fn punish(&mut self, now: i64) {
-        let (victim, choice, sips) = (self.victims.first().copied(), self.choice.take(), self.rules.sips);
-        if let (Some(p), Some(choice)) = (self.players.iter_mut().find(|p| Some(p.id) == victim), choice) {
-            if choice.kind == Penalty::Trinken { p.sips += sips } else { p.score += COURAGE }
-        }
-        if !self.victims.is_empty() {
-            self.victims.remove(0);
-        }
-        if self.victims.is_empty() {
-            self.after_penalties(now);
-        }
-    }
-
-    /// Gleich die nächste Frage, oder am Ende der Kategorie die Rangliste.
-    fn after_penalties(&mut self, now: i64) {
-        if self.ends_category() {
-            self.phase = Phase::Rangliste;
-        } else {
-            self.index += 1;
-            self.open(now);
-        }
-    }
-
-    /// Wer auf diese Antwort getippt hat.
-    pub fn votes_for(&self, option: usize) -> Vec<u32> {
-        self.players.iter().filter(|p| p.answer.is_some_and(|a| a.value == option)).map(|p| p.id).collect()
     }
 }
 

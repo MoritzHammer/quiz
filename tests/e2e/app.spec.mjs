@@ -46,13 +46,18 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await expect(page.getByRole('img', { name: 'QR-Code' })).toHaveJSProperty('complete', true);
   await expect(page.getByRole('button', { name: 'Spiel starten' })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  const menu = async (name) => {
+    await page.getByRole('button', { name: 'Menü' }).click();
+    await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+  };
+  await menu('Einstellungen');
   await expect(page.getByLabel('Timer je Frage')).toHaveValue('15');
   await page.getByLabel('Timer je Frage').selectOption('10');
   await page.getByLabel('Kategorien').selectOption('1');
   await page.getByLabel('Fragen, die jeder schreibt').selectOption('1');
+  await expect(page.getByLabel(/^Joker/)).toBeChecked();
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByText('Jeder schreibt eine Frage, 10 Sekunden zum Tippen.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const names = ['Anna', 'Ben', 'Cem'];
   const phones = [];
@@ -64,8 +69,19 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
     await phone.getByRole('button', { name: 'Mitspielen' }).click();
     await expect(phone.getByRole('heading', { name: `Du bist dabei, ${names[i]}` })).toBeVisible();
   }
-  await expect(page.getByText('3 von 20 dabei')).toBeVisible();
+  await expect(page.getByText('3 dabei')).toBeVisible();
   await expect(page.locator('.people img.face')).toHaveJSProperty('naturalWidth', 360);
+  await phones[2].getByRole('heading', { name: 'Du bist dabei, Cem' }).waitFor();
+  // Akku leer: Cem steigt mit einem anderen Handy wieder ein.
+  await phones[2].context().close();
+  phones[2] = await joinPhone(browser, baseURL, code, 'egal', errors);
+  await phones[2].reload();
+  await expect(phones[2].getByRole('heading', { name: 'Schon dabei gewesen?' })).toBeVisible();
+  await check(phones[2], 'Wiedereinstieg');
+  await phones[2].getByRole('button', { name: 'Cem' }).click();
+  await phones[2].getByRole('button', { name: 'Ja, weiterspielen' }).click();
+  await expect(phones[2].getByRole('heading', { name: 'Du bist dabei, Cem' })).toBeVisible();
+  await expect(page.getByText('3 dabei')).toBeVisible();
   // Neu geladen ist man noch derselbe.
   await phones[1].reload();
   await expect(phones[1].getByRole('heading', { name: 'Du bist dabei, Ben' })).toBeVisible();
@@ -73,12 +89,13 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
 
   await page.getByRole('button', { name: 'Spiel starten' }).click();
   await expect(phones[0].getByRole('heading', { name: 'Kurz zuhören' })).toBeVisible();
-  await expect(page.locator('.rule:visible')).toHaveCount(1);
-  for (let n = 2; n <= 5; n++) {
-    await page.getByRole('button', { name: 'Weiter' }).click();
-    await expect(page.locator('.rule:visible')).toHaveCount(n);
-  }
+  await expect(page.locator('.rule:visible')).toContainText('Denkt euch was aus');
   await check(page, 'Erklärung');
+  for (const title of ['Tippt am Handy', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Bis zum Schluss']) {
+    await page.getByRole('button', { name: 'Weiter' }).click();
+    await expect(page.locator('.rule:visible')).toHaveCount(1);
+    await expect(page.locator('.rule:visible')).toContainText(title);
+  }
   await page.getByRole('button', { name: 'Weiter' }).click();
   // Ein Entwurf übersteht das Neuladen.
   await phones[0].getByLabel('Deine Frage').fill('Angefangen');
@@ -86,7 +103,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await expect(phones[0].getByLabel('Deine Frage')).toHaveValue('Angefangen');
   await check(phones[0], 'Schreiben');
   for (const [i, phone] of phones.entries()) await writeAll(phone, names[i], 1);
-  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
+  await expect(page.getByText('3 von 3')).toBeVisible();
   await check(page, 'Bildschirm beim Schreiben');
   await page.getByRole('button', { name: 'Spielphase starten' }).click();
   await expect(page.getByText('Kategorie 1 von 1')).toBeVisible();
@@ -94,50 +111,85 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await page.keyboard.press('w');
 
   for (let round = 0; round < 3; round++) {
-    await expect(page.getByText(`Frage ${round + 1} von 3`)).toBeVisible();
+    await expect(page.getByText(round < 2 ? `Frage ${round + 1} von 3` : 'Letzte Frage, zählt doppelt')).toBeVisible();
     const title = await page.locator('.stage-question').innerText();
     expect(title).toContain(TRICKY);
     const author = names.findIndex((n) => title.startsWith(n));
-    const [right, wrong] = phones.filter((_, i) => i !== author);
+    const others = [0, 1, 2].filter((i) => i !== author);
+    const [right, wrong] = others.map((i) => phones[i]);
+    const loser = names[others[1]];
     await expect(phones[author].getByRole('heading', { name: 'Deine Frage' })).toBeVisible();
     await expect(right.getByRole('button', { name: 'Richtig' })).toBeDisabled();
     await right.getByRole('button', { name: 'Richtig' }).click();
     await expect(page.getByText('1 von 2 getippt')).toBeVisible();
-    if (!round) { await check(page, 'Frage'); await check(wrong, 'Tippen'); }
+    if (!round) {
+      await check(page, 'Frage');
+      await check(wrong, 'Tippen');
+      // Pause: Die Zeit steht, danach geht dieselbe Frage weiter.
+      await menu('Pause');
+      await expect(page.getByRole('heading', { name: 'Pause' })).toBeVisible();
+      await expect(wrong.getByRole('heading', { name: 'Pause' })).toBeVisible();
+      await check(page, 'Pause');
+      await page.getByRole('button', { name: 'Weiterspielen' }).click();
+      await expect(right.getByRole('button', { name: 'Richtig' })).toHaveClass(/is-mine/);
+    }
     await wrong.getByRole('button', { name: 'Falsch A' }).click();
     // Haben alle getippt, wartet niemand auf den Timer.
-    await expect(page.getByText('Am schnellsten richtig')).toBeVisible();
+    await expect(page.getByText('1 von 2 lag richtig')).toBeVisible();
     await expect(page.getByText(`Frage von ${names[author]}`)).toBeVisible();
     await expect(right.getByRole('heading', { name: 'Richtig' })).toBeVisible();
     await expect(wrong.getByRole('heading', { name: 'Falsch' })).toBeVisible();
     if (!round) { await check(page, 'Auswertung'); await check(right, 'Richtig'); await check(wrong, 'Falsch'); }
-    await page.getByRole('button', { name: 'Zu den Strafen' }).click();
+    await page.getByRole('button', { name: 'Weiter' }).click();
     await expect(wrong.getByRole('heading', { name: 'Du bist dran' })).toBeVisible();
-    if (!round) { await check(page, 'Strafe'); await check(wrong, 'Strafe wählen'); }
-    if (round === 2) {
-      await page.getByRole('button', { name: 'Pflicht' }).click();
-      await expect(page.getByText(/^Pflicht von /)).toBeVisible();
-      await wrong.getByRole('button', { name: 'Lieber 2 Schlucke trinken' }).click();
-      await expect(page.getByText('2 Schlucke, ohne Alkohol. Prost!')).toBeVisible();
-      await page.getByRole('button', { name: 'Erledigt' }).click();
-    } else {
+    await expect(page.getByRole('heading', { name: `${loser} ist dran` })).toBeVisible();
+    if (round === 0) {
+      await check(page, 'Strafe');
+      await check(wrong, 'Strafe wählen');
+      // Die Gruppe urteilt: nicht geschafft, also doch die kleine Aufgabe.
       await wrong.getByRole('button', { name: 'Wahrheit' }).click();
       await expect(page.getByText(/^Wahrheit von /)).toBeVisible();
+      await expect(wrong.getByText('Die anderen urteilen')).toBeVisible();
+      await check(right, 'Urteilen');
+      await right.getByRole('button', { name: 'Nicht geschafft' }).click();
+      await phones[author].getByRole('button', { name: 'Nicht geschafft' }).click();
+      await expect(page.getByText('Die Gruppe sagt: nicht geschafft!')).toBeVisible();
+      await wrong.getByRole('button', { name: 'Weiter' }).click();
+      await expect(page.getByText('Nicht geschafft', { exact: true })).toBeVisible();
       await wrong.getByRole('button', { name: 'Erledigt' }).click();
+    } else if (round === 1) {
+      await page.getByRole('button', { name: 'Pflicht' }).click();
+      await expect(page.getByText(/^Pflicht von /)).toBeVisible();
+      await wrong.getByRole('button', { name: 'Lieber: Kleine Aufgabe' }).click();
+      await expect(page.getByText('Kleine Aufgabe')).toBeVisible();
+      await page.getByRole('button', { name: 'Weiter' }).click();
+    } else {
+      // Joker: Die Strafe trifft jetzt den, der die Frage geschrieben hat.
+      await wrong.getByRole('button', { name: /^Joker/ }).click();
+      await check(wrong, 'Joker');
+      await wrong.getByRole('button', { name: names[author] }).click();
+      await expect(page.getByRole('heading', { name: `${names[author]} ist dran` })).toBeVisible();
+      await expect(page.getByText(`${loser} hat den Joker gezogen`)).toBeVisible();
+      await phones[author].getByRole('button', { name: 'Pflicht' }).click();
+      for (const p of [right, wrong]) await p.getByRole('button', { name: 'Geschafft', exact: true }).click();
+      await phones[author].getByRole('button', { name: 'Weiter' }).click();
     }
   }
-  await expect(page.getByRole('heading', { name: 'Rangliste' })).toBeVisible();
-  await check(page, 'Rangliste');
-  await expect(phones[0].getByRole('heading', { name: /^Platz \d von 3$/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Zur Siegerehrung' }).click();
+  await expect(page.getByText('Mutigste Seele')).toBeVisible();
+  await check(page, 'Preise');
+  await expect(phones[0].getByRole('heading', { name: 'Es gibt Preise' })).toBeVisible();
+  for (let i = 0; i < 6 && await page.getByRole('heading', { name: 'Siegerehrung' }).count() === 0; i++) {
+    const before = await page.locator('[data-body]').innerHTML();
+    await page.getByRole('button', { name: 'Weiter' }).click();
+    await expect.poll(() => page.locator('[data-body]').innerHTML()).not.toBe(before);
+  }
   // Von unten nach oben: Der letzte Platz ist zuerst zu sehen.
   await expect(page.locator('.rank.is-in')).toHaveCount(1);
   await expect(page.locator('.rank').last()).toHaveClass(/is-in/);
-  await expect(page.getByText(/ gewinnt!$|^Gewonnen haben /)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: / gewinnt!$| gewinnen!$/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.rank.is-in')).toHaveCount(3);
 
-  await page.getByRole('button', { name: 'Verwalten' }).click();
-  await page.getByRole('button', { name: 'Spiel beenden' }).click();
+  await menu('Spiel beenden');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Spiel beenden' }).click();
   await expect(page.getByRole('button', { name: 'Spiel eröffnen' })).toBeVisible();
   await expect(phones[2].getByRole('heading', { name: 'Mitspielen' })).toBeVisible();
@@ -207,3 +259,15 @@ test('Skripte und Styles tragen die Version, damit kein Proxy alte zur neuen Sei
 });
 
 designTests(test, expect, ['#/', '#/karten', '#/karten?art=pflicht', '#/suche', '#/suche?q=e', '#/mehr', '#/settings', '#/settings/konto', '#/settings/darstellung', '#/settings/werkzeuge', '#/settings/hilfe', '#/settings/verwaltung', '#/gibt-es-nicht', 'mit/index.html']);
+
+test('Kurz vor Mitternacht hält das Spiel an und zählt herunter', async ({ page }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  expect((await page.request.post('/api/spiel', { data: { midnight: Date.now() + 6000 } })).status()).toBe(204);
+  await page.goto('/#/');
+  await expect(page.getByRole('timer')).toHaveText(/^[1-6]$/);
+  await expect(page.getByText('Frohes neues Jahr!')).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Weiterspielen' }).click();
+  await expect(page.getByRole('heading', { name: 'Scannen und mitspielen' })).toBeVisible();
+  await page.request.delete('/api/spiel');
+});

@@ -7,10 +7,16 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 1. **Beitreten:** Alle scannen den QR-Code, geben ihren Namen ein und wählen einen Avatar oder ein Foto.
 2. **Erklärung:** Der große Bildschirm erklärt die Regeln Punkt für Punkt.
 3. **Überlegungsphase:** Jeder schreibt Fragen zu zufälligen Kategorien, dazu eine Wahrheit und eine Pflicht.
-4. **Spielphase, Kategorie für Kategorie:** tippen, Auswertung, dann die Strafen der Reihe nach. Wer die Frage geschrieben hat, setzt aus.
-5. **Siegerehrung:** Die Tabelle deckt sich von unten nach oben auf.
+4. **Spielphase, Kategorie für Kategorie:** tippen, Lösung, dann die Strafen der Reihe nach, zum Schluss trinken die übrigen Falschtipper. Wer die Frage geschrieben hat, setzt aus.
+5. **Preise und Siegerehrung:** Schluckspecht des Abends, gemeinste Frage und mehr. Dann fährt die Tabelle von unten nach oben.
 
-Vor dem Start einstellbar: Timer, Zahl der Kategorien, Fragen je Person, Zahl der gespielten Fragen, wie viele eine Strafe bekommen und wie viel getrunken wird. Kategorien und Ersatzstrafen stehen unter „Karten“. Mit der Taste W geht es weiter. Dieselbe Seite am eigenen Handy geöffnet ist eine Fernbedienung.
+- **Gruppen-Urteil:** Alle stimmen am Handy ab, ob Wahrheit oder Pflicht geschafft ist. Wenn nicht, wird getrunken.
+- **Joker:** Jeder darf einmal am Abend seine Strafe weitergeben.
+- **Ohne Alkohol:** Beim Beitritt wählbar, statt zu trinken gibt es eine kleine Aufgabe.
+- **Pause und Mitternacht:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende.
+- **Akku leer:** Mit einem anderen Handy den QR-Code scannen und auf den eigenen Namen tippen. Die Punkte bleiben.
+
+Fast alles davon lässt sich vor dem Start unter „Menü, Einstellungen“ ändern oder abschalten, dazu Timer, Zahl der Kategorien und Fragen, wie viele eine Strafe bekommen und wie viel getrunken wird. Kategorien, Strafen und kleine Aufgaben stehen unter „Karten“. Mit der Taste W geht es weiter. Dieselbe Seite am eigenen Handy geöffnet ist eine Fernbedienung.
 
 ## Ausprobieren
 

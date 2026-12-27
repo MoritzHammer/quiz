@@ -11,7 +11,7 @@ import { trashBlock } from '/kit/js/trash.js';
 
 const firstSteps = {
   id: 'sec-erste-schritte', title: 'Erste Schritte',
-  render: (host) => render(host, html`<p class="body-copy">Öffne unter „Spiel“ ein Spiel und stell die Seite auf Vollbild. Die anderen scannen den QR-Code und brauchen kein Konto. Mit der Taste W geht es weiter.</p>`),
+  render: (host) => render(host, html`<p class="body-copy">Öffne unter „Spiel“ ein Spiel. Im Menü unten links gibt es Vollbild, Pause und Einstellungen. Die anderen scannen den QR-Code und brauchen kein Konto. Mit der Taste W geht es weiter.</p>`),
 };
 
 export const settings = settingsRoutes({
@@ -19,7 +19,7 @@ export const settings = settingsRoutes({
   darstellung: { blocks: [...appearanceBlocks(), hapticsBlock()] },
   tools: {
     blocks: [
-      importBlock({ hint: 'CSV-Datei mit den Spalten Art (Kategorie, Wahrheit oder Pflicht) und Text, auf Wunsch Hinweis. Du siehst vorher, was ankommt.' }),
+      importBlock({ hint: 'CSV-Datei mit den Spalten Art (Kategorie, Wahrheit, Pflicht oder Ersatz) und Text, auf Wunsch Hinweis. Du siehst vorher, was ankommt.' }),
       exportBlock({ files: [{ label: 'CSV für Excel', href: '/api/export.csv' }, { label: 'JSON', href: '/api/export.json' }] }),
       trashBlock(),
     ],

@@ -77,3 +77,32 @@ export function countdown(el, { opens_at: opens, ends_at: ends }, onOpen = () =>
   const timer = setInterval(tick, 100);
   tick();
 }
+
+/** Zählt in el bis zum Zeitpunkt until herunter. Danach steht dort der Glückwunsch, und onZero läuft einmal. */
+export function untilMidnight(el, until, onZero = () => {}) {
+  const tick = () => {
+    if (!el.isConnected) { clearInterval(timer); return; }
+    const left = Math.ceil((until - serverNow()) / 1000);
+    if (left > 0) {
+      const text = left > 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : String(left);
+      if (el.textContent !== text) el.textContent = text;
+      return;
+    }
+    clearInterval(timer);
+    el.classList.add('is-over');
+    el.textContent = 'Frohes neues Jahr!';
+    onZero();
+  };
+  const timer = setInterval(tick, 100);
+  tick();
+}
+
+/** Solange gespielt wird, soll der Bildschirm nicht einschlafen. Geht nur über https oder localhost, sonst eben nicht. */
+export function stayAwake(signal) {
+  let lock = null;
+  const ask = async () => { try { if (!document.hidden && !signal.aborted) lock = await navigator.wakeLock?.request('screen'); } catch { lock = null; } };
+  // Das Betriebssystem gibt die Sperre frei, sobald die Seite im Hintergrund ist.
+  document.addEventListener('visibilitychange', ask, { signal });
+  signal.addEventListener('abort', () => lock?.release());
+  ask();
+}

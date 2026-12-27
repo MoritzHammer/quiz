@@ -2,7 +2,7 @@ use super::*;
 
 fn lobby(players: usize) -> Game {
     let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new() }).collect();
-    let mut g = Game::new("ABCD".into(), 1, cats, vec![(Penalty::Wahrheit, "Vorrat W".into()), (Penalty::Pflicht, "Vorrat P".into())]);
+    let mut g = Game::new("ABCD".into(), 1, cats, vec![(Penalty::Wahrheit, "Vorrat W".into()), (Penalty::Pflicht, "Vorrat P".into()), (Penalty::Ersatz, "Kniebeugen".into())]);
     for i in 1..=players {
         g.join(format!("t{i}"), &format!("Spieler {i}"), true, 0).unwrap();
     }
@@ -34,7 +34,7 @@ fn write_all(g: &mut Game) {
 /// Spiel mit einer Frage je Person, bei der ersten offenen Frage.
 fn playing(players: usize, rounds: usize) -> Game {
     let mut g = lobby(players);
-    g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, vote: false, ..Rules::default() }).unwrap();
     explain(&mut g);
     write_all(&mut g);
     step(&mut g, 0);
@@ -42,6 +42,18 @@ fn playing(players: usize, rounds: usize) -> Game {
     step(&mut g, 0);
     assert_eq!(g.phase, Phase::Frage);
     g
+}
+
+/// Von der Auswertung über die Auslosung zur ersten Strafe.
+fn to_penalties(g: &mut Game, now: i64) {
+    step(g, now);
+    assert_eq!(g.phase == Phase::Auslosung, g.victims.len() > 1);
+    if g.phase == Phase::Auslosung { step(g, now); }
+}
+
+/// Weiter bis zur nächsten Frage, ohne dass jemand etwas wählt.
+fn to_question(g: &mut Game) {
+    while g.phase != Phase::Frage { step(g, 0); }
 }
 
 /// Schlüssel aller, die antworten dürfen.
@@ -131,7 +143,7 @@ fn schneller_gibt_mehr_punkte_und_falsche_werden_bestraft() {
     assert_eq!(g.winner().unwrap().token, who[0]);
     assert_eq!(g.victim().unwrap().token, who[2]);
 
-    step(&mut g, 30_000);
+    to_penalties(&mut g, 30_000);
     assert_eq!(g.phase, Phase::Strafe);
     g.choose(g.step, Penalty::Wahrheit).unwrap();
     let text = g.choice.clone().unwrap().text;
@@ -149,7 +161,7 @@ fn kneifen_heisst_trinken() {
     g.close();
     assert_eq!(g.victims.len(), 2);
     assert_eq!(g.players.iter().map(|p| p.score).sum::<u32>(), 0, "weiß es niemand, bekommt auch der Autor nichts");
-    step(&mut g, 0);
+    to_penalties(&mut g, 0);
     let first = g.victims[0];
     g.choose(g.step, Penalty::Pflicht).unwrap();
     g.choose(g.step, Penalty::Trinken).unwrap();
@@ -171,8 +183,7 @@ fn strafen_treffen_reihum_und_hoechstens_so_viele_wie_eingestellt() {
     for _ in 0..3 {
         g.close();
         assert_eq!(g.victims.len(), 3);
-        step(&mut g, 0);
-        for _ in 0..3 { step(&mut g, 0); }
+        to_question(&mut g);
     }
     let max = g.players.iter().map(|p| p.punished).max().unwrap();
     assert!(max <= 2, "neun Strafen auf zehn Leute, höchstens einmal doppelt wegen des Autors: {max}");
@@ -190,7 +201,7 @@ fn eigene_strafen_zuerst_dann_der_vorrat() {
 #[test]
 fn ganzes_spiel_mit_zwanzig_leuten_kommt_ans_ende() {
     let mut g = lobby(20);
-    g.set_rules(Rules { per_player: 3, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { per_player: 3, vote: false, ..Rules::default() }).unwrap();
     explain(&mut g);
     write_all(&mut g);
     step(&mut g, 0);
@@ -214,7 +225,7 @@ fn ganzes_spiel_mit_zwanzig_leuten_kommt_ans_ende() {
         }
         step(&mut g, now);
     }
-    assert_eq!((asked, intros, tables), (60, 10, 10));
+    assert_eq!((asked, intros, tables), (60, 10, 9), "nach der letzten Frage kommt keine Rangliste");
     assert_eq!(g.players.iter().map(|p| p.punished).sum::<u32>(), 120);
     assert_eq!(g.players.iter().map(|p| p.sips).sum::<u32>(), 840);
 }
@@ -252,6 +263,8 @@ fn der_rest_der_falschtipper_trinkt() {
     assert!(g.victims.is_empty());
     assert_eq!(g.players.iter().map(|p| p.sips_now).sum::<u32>(), 3);
     step(&mut g, 0);
+    assert_eq!(g.phase, Phase::Prost);
+    step(&mut g, 0);
     assert_eq!(g.phase, Phase::Frage);
     assert!(g.players.iter().all(|p| p.sips_now == 0));
 }
@@ -269,4 +282,165 @@ fn begrenzte_fragenzahl_nimmt_von_jedem_gleich_viel() {
         assert!((1..=2).contains(&n), "{n}");
     }
     assert!(g.questions.is_sorted_by_key(|q| q.category));
+}
+
+#[test]
+fn pause_haelt_die_zeit_an() {
+    let mut g = playing(4, 1);
+    let who = guessers(&g);
+    say(&mut g, &who[0], true, 4_000);
+    g.pause(false, 10_000);
+    assert!(!g.is_due(99_000), "in der Pause läuft nichts ab");
+    assert!(g.answer(&who[1], g.step, 0, 11_000).is_err());
+    assert!(g.next(g.step, 11_000).is_err());
+    g.pause(false, 50_000);
+    g.resume(110_000);
+    assert_eq!((g.opens_at, g.ends_at), (103_000, 123_000));
+    say(&mut g, &who[1], true, 104_000);
+    g.close();
+    assert_eq!(g.by_token(&who[0]).unwrap().gained, g.by_token(&who[1]).unwrap().gained, "gleich schnell, trotz Pause dazwischen");
+    g.resume(200_000);
+    assert_eq!(g.opens_at, 103_000, "ohne Pause passiert nichts");
+}
+
+#[test]
+fn countdown_zu_mitternacht_kommt_von_selbst_und_nur_einmal() {
+    let mut g = playing(4, 1);
+    g.midnight = Some(1_000_000);
+    assert!(!g.count_down(900_000), "eine offene Frage darf erst zu Ende gehen");
+    assert!(g.count_down(945_000));
+    assert_eq!(g.paused.unwrap().until, Some(1_000_000));
+    assert!(!g.count_down(946_000));
+    g.resume(1_300_000);
+    assert!(g.paused.is_none() && g.midnight.is_none());
+
+    let mut g = lobby(2);
+    g.midnight = Some(1_000_000);
+    assert!(!g.count_down(819_000));
+    g.pause(false, 819_500);
+    assert!(g.count_down(820_000), "aus der Pause von Hand wird der Countdown");
+    assert_eq!(g.paused.unwrap().at, 819_500);
+    // Die Probe verbraucht den echten Countdown nicht.
+    let mut g = lobby(2);
+    g.midnight = Some(1_000_000);
+    g.pause(true, 0);
+    g.resume(20_000);
+    assert_eq!(g.midnight, Some(1_000_000));
+    assert!(!g.count_down(1_000_000), "verpasst ist verpasst");
+    g.rules.midnight = false;
+    assert!(!g.count_down(999_000));
+}
+
+#[test]
+fn wiedereinstieg_behaelt_name_und_punkte() {
+    let mut g = lobby(3);
+    g.players[0].score = 700;
+    g.players[0].online = 1;
+    assert_eq!(g.free_seats().count(), 2);
+    assert!(g.take_seat(1, "neu".into()).is_err(), "spielt gerade");
+    g.release(1, "niemand".into()).unwrap();
+    assert!(g.by_token("t1").is_none(), "das alte Handy ist draußen");
+    g.take_seat(1, "neu".into()).unwrap();
+    assert_eq!((g.by_token("neu").unwrap().score, g.players.len()), (700, 3));
+}
+
+#[test]
+fn ohne_alkohol_gibt_es_kleine_aufgaben() {
+    let mut g = playing(6, 1);
+    g.rules.losers = 1;
+    for p in &mut g.players { p.alcohol = false; }
+    g.close();
+    assert_eq!(g.players.iter().filter(|p| p.task_now == "Kniebeugen").count(), 4);
+    to_penalties(&mut g, 0);
+    assert!(g.choose(g.step, Penalty::Ersatz).is_err());
+    g.choose(g.step, Penalty::Trinken).unwrap();
+    assert_eq!(g.choice.as_ref().unwrap().text, "Kniebeugen");
+    step(&mut g, 0);
+    assert_eq!(g.phase, Phase::Prost);
+    step(&mut g, 0);
+    assert!(g.players.iter().all(|p| p.sips == 0 && p.sips_now == 0 && p.task_now.is_empty()));
+}
+
+/// Vier Leute, alle lagen falsch, der Erste hat Pflicht gewählt. Gibt die Schlüssel der anderen zurück.
+fn judged() -> (Game, Vec<String>) {
+    let mut g = playing(4, 1);
+    g.rules.vote = true;
+    g.close();
+    to_penalties(&mut g, 0);
+    let others: Vec<String> = g.players.iter().filter(|p| p.id != g.victims[0]).map(|p| p.token.clone()).collect();
+    assert!(g.vote(&others[0], g.step, true).is_err(), "erst wählen");
+    g.choose(g.step, Penalty::Pflicht).unwrap();
+    for p in &mut g.players { p.online = 1; }
+    (g, others)
+}
+
+#[test]
+fn gruppe_urteilt_ueber_die_strafe() {
+    let (mut g, others) = judged();
+    let victim = g.victim().unwrap().clone();
+    assert!(g.vote(&victim.token, g.step, true).is_err(), "nicht über sich selbst");
+    g.vote(&others[0], g.step, true).unwrap();
+    g.vote(&others[0], g.step, false).unwrap();
+    g.vote(&others[1], g.step, false).unwrap();
+    assert_eq!(g.verdict(), None);
+    g.vote(&others[2], g.step, true).unwrap();
+    assert_eq!(g.verdict(), Some(false));
+    step(&mut g, 0);
+    assert!(g.failed && g.victims[0] == victim.id && !g.is_voting());
+    step(&mut g, 0);
+    let p = g.player(victim.id).unwrap();
+    assert_eq!((p.sips, p.score, p.brave), (2, 0, 0));
+    assert!(!g.failed);
+
+    let (mut g, others) = judged();
+    let id = g.victims[0];
+    g.vote(&others[0], g.step, true).unwrap();
+    g.vote(&others[1], g.step, false).unwrap();
+    step(&mut g, 0);
+    assert_eq!(g.player(id).unwrap().score, COURAGE, "Gleichstand gilt als geschafft");
+}
+
+#[test]
+fn joker_gibt_die_strafe_einmal_weiter() {
+    let mut g = playing(4, 1);
+    g.close();
+    to_penalties(&mut g, 0);
+    let (me, to) = (g.victim().unwrap().clone(), g.players.iter().find(|p| p.id != g.victims[0]).unwrap().clone());
+    assert!(g.pass(&me.token, g.step, me.id).is_err());
+    assert!(g.pass(&to.token, g.step, me.id).is_err(), "nicht dran");
+    g.pass(&me.token, g.step, to.id).unwrap();
+    assert_eq!((g.victims[0], g.passed_by), (to.id, Some(me.id)));
+    assert!(g.pass(&to.token, g.step, me.id).is_err(), "nicht zurück");
+    g.choose(g.step, Penalty::Trinken).unwrap();
+    assert!(g.pass(&to.token, g.step, 4).is_err(), "nach der Wahl zu spät");
+    g.victims = vec![me.id];
+    g.clear_penalty();
+    assert!(g.pass(&me.token, g.step, to.id).is_err(), "nur einmal am Abend");
+}
+
+#[test]
+fn letzte_frage_zaehlt_doppelt_und_dann_kommen_die_preise() {
+    let mut g = playing(3, 1);
+    while !g.is_last() { step(&mut g, 0); }
+    if g.phase == Phase::Kategorie { step(&mut g, 0); }
+    assert!(g.is_double() && g.phase == Phase::Frage);
+    let who = guessers(&g);
+    let at = g.opens_at + 800;
+    say(&mut g, &who[0], true, at);
+    g.close();
+    assert_eq!(g.by_token(&who[0]).unwrap().gained, 2 * 980);
+    let author = g.question().unwrap().author;
+    assert_eq!(g.player(author).unwrap().gained, 2 * AUTHOR);
+    while g.phase != Phase::Preise {
+        if g.phase == Phase::Strafe { g.choose(g.step, Penalty::Trinken).unwrap(); }
+        step(&mut g, 0);
+    }
+    let prizes = g.prizes();
+    let find = |title: &str| prizes.iter().find(|p| p.title == title);
+    assert_eq!(find("Schnellster Finger").unwrap().text, "In 0,8 Sekunden richtig getippt");
+    assert_eq!(find("Schnellster Finger").unwrap().who, [g.by_token(&who[0]).unwrap().id]);
+    assert!(find("Mutigste Seele").is_none(), "niemand hat etwas durchgezogen");
+    assert!(find("Schluckspecht des Abends").is_some() && find("Gemeinste Frage").is_some());
+    step(&mut g, 0);
+    assert_eq!(g.phase, Phase::Ende);
 }

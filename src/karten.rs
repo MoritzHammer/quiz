@@ -15,7 +15,7 @@ use sqlx::SqliteConnection;
 
 use crate::spiel::logik::{Category, Penalty};
 
-const KINDS: [&str; 3] = ["kategorie", "wahrheit", "pflicht"];
+const KINDS: [&str; 4] = ["kategorie", "wahrheit", "pflicht", "ersatz"];
 /// Was ein neuer Nutzer vorfindet.
 const START: &str = include_str!("karten.json");
 
@@ -52,7 +52,7 @@ impl CardInput {
         let max = if kind == "kategorie" { 40 } else { 160 };
         let title = clean(&self.title);
         if !KINDS.contains(&kind.as_str()) {
-            return Err(AppError::bad("Die Art ist Kategorie, Wahrheit oder Pflicht."));
+            return Err(AppError::bad("Die Art ist Kategorie, Wahrheit, Pflicht oder Ersatz."));
         }
         if title.is_empty() || title.chars().count() > max {
             return Err(AppError::bad(format!("Der Text braucht 1 bis {max} Zeichen.")));
@@ -86,15 +86,20 @@ async fn all(kit: &Kit, user: &CurrentUser) -> AppResult<Vec<Card>> {
     Ok(sqlx::query_as("SELECT id, kind, title, hint FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
 }
 
-/// Kategorien und Vorrat an Strafen für ein neues Spiel.
+/// Kategorien und Vorrat an Strafen für ein neues Spiel. Ohne eigene kleine Aufgaben gelten die aus dem Startsatz.
 pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>, Vec<(Penalty, String)>)> {
     let (mut categories, mut dares) = (Vec::new(), Vec::new());
     for c in all(kit, user).await? {
         match c.kind.as_str() {
             "wahrheit" => dares.push((Penalty::Wahrheit, c.title)),
             "pflicht" => dares.push((Penalty::Pflicht, c.title)),
+            "ersatz" => dares.push((Penalty::Ersatz, c.title)),
             _ => categories.push(Category { title: c.title, hint: c.hint }),
         }
+    }
+    if !dares.iter().any(|d| d.0 == Penalty::Ersatz) {
+        let start = serde_json::from_str::<Vec<CardInput>>(START)?;
+        dares.extend(start.into_iter().filter(|c| c.kind == "ersatz").map(|c| (Penalty::Ersatz, c.title)));
     }
     Ok((categories, dares))
 }
@@ -197,7 +202,7 @@ mod tests {
         let (_, app, ..) = crate::build(config("start")).await.unwrap();
         let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
         let count = |kind: &str| cards.as_array().unwrap().iter().filter(|c| c["kind"] == kind).count();
-        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht")), (10, 20, 20));
+        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht"), count("ersatz")), (10, 20, 20, 20));
         for c in cards.as_array().unwrap() {
             assert_eq!(call(&app, "alice", "DELETE", &format!("/api/karten/{}", c["id"]), None).await.0, 204);
         }

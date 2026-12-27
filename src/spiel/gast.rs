@@ -7,7 +7,7 @@ use std::{net::SocketAddr, time::Duration};
 
 use axum::{
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
@@ -18,7 +18,7 @@ use bauhaus_kit::{limit::{client_ip, Limit}, AppError, AppResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Draft, Game, Penalty, Phase, Player}, now, Spiele};
+use super::{logik::{Draft, Game, Penalty, Phase, Player}, new_token, now, Spiele};
 
 const COOKIE: &str = "quiz_mit";
 // Auf der Party hängen alle im selben WLAN und haben damit dieselbe Adresse: Die Grenzen gelten für 20 Handys zusammen.
@@ -33,11 +33,15 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/", get(page))
         .route("/mit/api/ich", get(me))
         .route("/mit/api/beitreten", post(join))
+        .route("/mit/api/plaetze", get(seats))
+        .route("/mit/api/zurueck", post(come_back))
         .route("/mit/api/live", get(live))
         .route("/mit/api/antwort", post(answer))
         .route("/mit/api/frage", post(question))
         .route("/mit/api/strafen", post(penalties))
         .route("/mit/api/strafe", post(choose))
+        .route("/mit/api/joker", post(joker))
+        .route("/mit/api/urteil", post(vote))
         .route("/mit/api/erledigt", post(done))
         .layer(DefaultBodyLimit::max(4096))
         // Das Handy verkleinert das Foto vor dem Senden.
@@ -94,16 +98,49 @@ async fn join(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Socke
     if signed_in(&spiele, &headers).is_ok_and(|t| t.0 == code) {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("Zufall: {e}"))?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    spiele.change(&code, |g| g.join(token.clone(), &input.name, input.alcohol, input.avatar)).map_err(|err| match err {
+    let token = new_token()?;
+    spiele.change(&code, |g| g.join(token.clone(), &input.name, input.alcohol, input.avatar)).map_err(unknown_code)?;
+    Ok(with_ticket(&headers, &code, &token))
+}
+
+fn unknown_code(err: AppError) -> AppError {
+    match err {
         AppError::NotFound => AppError::bad("Diesen Code gibt es gerade nicht. Schau noch einmal auf den Bildschirm."),
         other => other,
-    })?;
-    let secure = if is_https(&headers) { "; Secure" } else { "" };
+    }
+}
+
+fn with_ticket(headers: &HeaderMap, code: &str, token: &str) -> Response {
+    let secure = if is_https(headers) { "; Secure" } else { "" };
     let cookie = format!("{COOKIE}={code}.{token}; Path=/mit; Max-Age=86400; HttpOnly; SameSite=Lax{secure}");
-    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+}
+
+#[derive(Deserialize)]
+struct Code {
+    code: String,
+}
+
+/// Wer mitspielt, aber gerade kein Handy verbunden hat. Zum Wiedereinsteigen mit leerem Akku oder anderem Handy.
+async fn seats(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Query(input): Query<Code>) -> AppResult<Json<Value>> {
+    spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
+    let seats = spiele.read(&input.code.trim().to_uppercase(), |g| {
+        Some(g.free_seats().map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image })).collect::<Vec<_>>())
+    });
+    Ok(Json(json!(seats.unwrap_or_default())))
+}
+
+#[derive(Deserialize)]
+struct ComeBack {
+    code: String,
+    id: u32,
+}
+
+async fn come_back(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(input): Json<ComeBack>) -> AppResult<Response> {
+    spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
+    let (code, token) = (input.code.trim().to_uppercase(), new_token()?);
+    spiele.change(&code, |g| g.take_seat(input.id, token.clone())).map_err(unknown_code)?;
+    Ok(with_ticket(&headers, &code, &token))
 }
 
 /// Eigenes Foto als Profilbild. Das Kit erzeugt es neu und legt nie das Original ab.
@@ -187,6 +224,30 @@ async fn choose(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): J
 }
 
 #[derive(Deserialize)]
+struct Joker {
+    step: u32,
+    to: u32,
+}
+
+async fn joker(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Joker>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.change(&code, |g| g.pass(&token, input.step, input.to))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Vote {
+    step: u32,
+    ok: bool,
+}
+
+async fn vote(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Vote>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.change(&code, |g| g.vote(&token, input.step, input.ok))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
 struct Done {
     step: u32,
 }
@@ -197,6 +258,9 @@ async fn done(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Jso
         my_turn(g, &token)?;
         if g.choice.is_none() {
             return Err(AppError::Conflict("Wähle zuerst Wahrheit, Pflicht oder Trinken.".into()));
+        }
+        if g.is_voting() && g.verdict().is_none() {
+            return Err(AppError::Conflict("Erst urteilen die anderen.".into()));
         }
         g.next(input.step, now())
     })?;
@@ -213,8 +277,8 @@ async fn live(State(spiele): State<Spiele>, headers: HeaderMap) -> Response {
 /// Was ein Handy sieht: nur das Eigene, die Lösung erst, wenn die Frage geschlossen ist.
 fn view(g: &Game, p: &Player) -> Value {
     let mut out = json!({
-        "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(),
-        "sips": g.rules.sips, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len(), "sips": p.sips },
+        "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused,
+        "sips": g.rules.sips, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len() },
     });
     if g.phase == Phase::Schreiben {
         out["tasks"] = p.tasks.iter().map(|t| {
@@ -233,14 +297,31 @@ fn view(g: &Game, p: &Player) -> Value {
             out["question"] = json!({ "title": q.title, "options": q.options, "mine": mine });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
         }
-        Phase::Ergebnis | Phase::Strafe => {
+        Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {
             out["question"] = json!({ "title": q.title, "solution": q.options[q.correct], "mine": mine });
             out["me"]["right"] = json!(p.right);
             out["me"]["gained"] = json!(p.gained);
-            out["me"]["sips_now"] = json!(p.sips_now);
+            if g.phase == Phase::Ergebnis {
+                return out;
+            }
+            if g.phase == Phase::Prost {
+                out["me"]["sips_now"] = json!(p.sips_now);
+                out["me"]["task_now"] = json!(p.task_now);
+                return out;
+            }
             out["me"]["waiting"] = json!(g.victims.iter().position(|v| *v == p.id));
             if let Some(v) = g.victim().filter(|_| g.phase == Phase::Strafe) {
-                out["victim"] = json!({ "name": v.name, "me": v.id == p.id, "choice": g.choice });
+                out["victim"] = json!({ "name": v.name, "me": v.id == p.id, "choice": g.choice, "failed": g.failed });
+                let passed_by = g.passed_by.and_then(|id| g.player(id));
+                out["victim"]["passed_by"] = json!(passed_by.map(|p| &p.name));
+                if g.is_voting() {
+                    out["vote"] = json!({ "mine": g.votes.iter().find(|x| x.0 == p.id).map(|x| x.1), "verdict": g.verdict() });
+                }
+                if v.id == p.id && g.rules.joker && !p.joker_used && g.choice.is_none() {
+                    // Zurück an den Absender geht nicht.
+                    let others = g.players.iter().filter(|o| o.id != p.id && Some(o.id) != g.passed_by);
+                    out["joker"] = others.map(|o| json!({ "id": o.id, "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
+                }
             }
         }
         _ => {}
