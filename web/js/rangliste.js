@@ -1,6 +1,7 @@
 // Rangliste und Siegerehrung. Am Ende fährt die Tabelle von unten nach oben und deckt dabei Platz für Platz auf.
 import { html, render } from '/kit/js/dom.js';
 import { chip } from '/mit/avatar.js';
+import { play } from './ton.js';
 
 const sorted = (players) => [...players].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'de'));
 
@@ -19,6 +20,9 @@ export function finale(el, players, onWinner) {
   const winners = sorted(players).filter((p) => p.rank === 1).map((p) => p.name);
   const quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const show = (i) => {
+    if (!el.isConnected) return;
+    play('drum');
+    if (i > 0 && i <= 3) play('roll', 1 + (4 - i) * 0.5);
     rows[i].classList.add('is-in');
     // Die neue Zeile steht oben im Bild, alle bisherigen rutschen nach unten.
     list.scrollTo({ top: rows[i].offsetTop - list.offsetTop - rows[i].offsetHeight / 2, behavior: quick ? 'instant' : 'smooth' });
@@ -32,6 +36,7 @@ export function finale(el, players, onWinner) {
   setTimeout(() => {
     if (!el.isConnected) return;
     onWinner(winners.length > 1 ? `${winners.join(' und ')} gewinnen!` : `${winners[0]} gewinnt!`);
+    play('cheer');
     if (!quick) confetti(el);
   }, at);
 }

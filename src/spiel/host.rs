@@ -171,7 +171,7 @@ fn view(g: &Game, link: &str) -> Value {
         return out;
     }
     let guessers = || g.players.iter().filter(|p| Some(p.id) != author);
-    out["question"] = json!({ "title": q.title, "options": q.options });
+    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image });
     out["answered"] = json!(guessers().filter(|p| p.answer.is_some()).count());
     out["guessers"] = json!(guessers().count());
     if g.phase == Phase::Frage {

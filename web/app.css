@@ -58,13 +58,15 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 .people--few, .draw { --face: clamp(56px, 7vw, 130px); }
 .draw { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5) var(--space-7); }
 .stage-fastest { justify-content: center; }
-.stage .stage-solution { justify-content: center; width: auto; max-width: 100%; min-height: 0; padding: var(--space-5) var(--space-7); font-size: var(--stage-title); line-height: 1.1; text-align: center; }
+.stage h1.stage-solution { justify-content: center; width: auto; max-width: 100%; min-height: 0; padding: var(--space-5) var(--space-7); font-size: var(--stage-title); line-height: 1.1; text-align: center; }
 .stage-who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-5); }
 .small-tasks { display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--stage-text); text-align: left; }
 .small-tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
 .prizes { flex: 1; display: flex; flex-direction: column; }
 [data-turn][hidden] { display: none; }
 
+.stage-ask { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
+.stage-ask .photo { max-width: 45%; max-height: 44vh; }
 .stage-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .stage .option { min-height: clamp(64px, 11vh, 140px); padding: var(--space-4) var(--space-5); font-size: var(--stage-lead); }
 .stage .shape { width: 1.6em; height: 1.6em; }

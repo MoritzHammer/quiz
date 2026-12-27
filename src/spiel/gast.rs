@@ -23,6 +23,8 @@ use super::{logik::{Draft, Game, Penalty, Phase, Player}, new_token, now, Spiele
 const COOKIE: &str = "quiz_mit";
 // Auf der Party hängen alle im selben WLAN und haben damit dieselbe Adresse: Die Grenzen gelten für 20 Handys zusammen.
 const REQUESTS: Limit = Limit { name: "mit", max: 1200, window: Duration::from_secs(60) };
+/// Fotos je Spieler für seine Fragen, verworfene mitgezählt.
+const MAX_PHOTOS: usize = 20;
 const JOINS: Limit = Limit { name: "mit-beitreten", max: 200, window: Duration::from_secs(600) };
 
 pub fn routes(spiele: Spiele) -> Router {
@@ -45,7 +47,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/erledigt", post(done))
         .layer(DefaultBodyLimit::max(4096))
         // Das Handy verkleinert das Foto vor dem Senden.
-        .merge(Router::new().route("/mit/api/bild", post(upload)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
+        .merge(Router::new().route("/mit/api/bild", post(upload)).route("/mit/api/foto", post(photo)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
         .route("/mit/bild/{id}", get(picture))
         .layer(middleware::from_fn_with_state(spiele.clone(), guard))
         .with_state(spiele)
@@ -112,7 +114,7 @@ fn unknown_code(err: AppError) -> AppError {
 
 fn with_ticket(headers: &HeaderMap, code: &str, token: &str) -> Response {
     let secure = if is_https(headers) { "; Secure" } else { "" };
-    let cookie = format!("{COOKIE}={code}.{token}; Path=/mit; Max-Age=86400; HttpOnly; SameSite=Lax{secure}");
+    let cookie = format!("{COOKIE}={code}.{token}; Path=/mit; Max-Age=1209600; HttpOnly; SameSite=Lax{secure}");
     (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
 }
 
@@ -143,14 +145,40 @@ async fn come_back(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<
     Ok(with_ticket(&headers, &code, &token))
 }
 
-/// Eigenes Foto als Profilbild. Das Kit erzeugt es neu und legt nie das Original ab.
-async fn upload(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+/// Prüft und legt ein Foto ab. Das Kit erzeugt es neu und behält nie das Original.
+async fn store(spiele: &Spiele, headers: &HeaderMap, body: Bytes) -> AppResult<String> {
     // Ein Bild von einer fremden Seite aus zu senden, ginge ohne Rückfrage nur mit einem einfachen Typ.
     if !headers.get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"image/")) {
         return Err(AppError::bad("Das ist kein Bild."));
     }
-    let image = spiele.images.store(body.to_vec()).await?;
+    spiele.images.store(body.to_vec()).await
+}
+
+/// Foto zu einer Frage. Erst mit der Frage gespeichert, sieht es jemand anderes.
+async fn photo(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -> AppResult<Json<Value>> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    let full = || AppError::Conflict("Das waren genug Fotos für heute.".into());
+    if spiele.read(&code, |g| g.by_token(&token).map(|p| p.uploads.len())).is_none_or(|n| n >= MAX_PHOTOS) {
+        return Err(full());
+    }
+    let image = store(&spiele, &headers, body).await?;
+    spiele.change(&code, |g| {
+        let player = g.by_token_mut(&token).ok_or(AppError::NotFound)?;
+        if player.uploads.len() >= MAX_PHOTOS {
+            return Err(full());
+        }
+        if !player.uploads.contains(&image) {
+            player.uploads.push(image.clone());
+        }
+        Ok(())
+    })?;
+    Ok(Json(json!({ "image": image })))
+}
+
+/// Eigenes Foto als Profilbild.
+async fn upload(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    let image = store(&spiele, &headers, body).await?;
     spiele.change(&code, |g| {
         g.by_token_mut(&token).ok_or(AppError::NotFound)?.image = Some(image);
         Ok(())
@@ -158,12 +186,17 @@ async fn upload(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct Size {
+    gross: Option<String>,
+}
+
 /// Nur Fotos aus laufenden Spielen. Der Name ist eine Prüfsumme und nicht zu erraten.
-async fn picture(State(spiele): State<Spiele>, Path(id): Path<String>) -> AppResult<Response> {
+async fn picture(State(spiele): State<Spiele>, Path(id): Path<String>, Query(size): Query<Size>) -> AppResult<Response> {
     if !spiele.pictures().contains(&id) {
         return Err(AppError::NotFound);
     }
-    spiele.images.serve(&id, true).await
+    spiele.images.serve(&id, size.gross.is_none()).await
 }
 
 #[derive(Deserialize)]
@@ -280,7 +313,8 @@ fn view(g: &Game, p: &Player) -> Value {
         "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused,
         "sips": g.rules.sips, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len() },
     });
-    if g.phase == Phase::Schreiben {
+    if g.is_writing() {
+        out["early"] = json!(g.phase == Phase::Lobby);
         out["tasks"] = p.tasks.iter().map(|t| {
             let c = &g.categories[t.category];
             json!({ "category": c.title, "hint": c.hint, "question": t.question })
@@ -294,7 +328,7 @@ fn view(g: &Game, p: &Player) -> Value {
     let mine = q.author == p.id;
     match g.phase {
         Phase::Frage => {
-            out["question"] = json!({ "title": q.title, "options": q.options, "mine": mine });
+            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "mine": mine });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
         }
         Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {

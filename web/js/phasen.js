@@ -4,6 +4,7 @@ import { chip, picture, shape } from '/mit/avatar.js';
 import { countdown, untilMidnight } from '/mit/live.js';
 import { confetti, finale, table } from './rangliste.js';
 import { rulesList, sipsText } from './regeln.js';
+import { play } from './ton.js';
 
 const penaltyName = { wahrheit: 'Wahrheit', pflicht: 'Pflicht', trinken: 'Trinken' };
 const byId = (s, id) => s.players.find((p) => p.id === id);
@@ -22,7 +23,7 @@ export const phases = {
       </div>`,
     parts: {
       hint: /\/\/(localhost|127\.)/.test(s.link) ? html`<div class="alert-box"><strong>Handys erreichen diese Adresse nicht</strong><span>Starte das Spiel mit PUBLIC_URL, siehe SETUP.md.</span></div>` : html``,
-      players: s.players.length ? html`<p class="stage-text"><strong>${s.players.length} dabei</strong></p>${people(s, s.players.map((p) => p.id))}` : html`<p class="stage-text">Noch ist niemand da.</p>`,
+      players: s.players.length ? html`<p class="stage-text"><strong>${s.players.length} dabei${s.rules.early ? `, ${s.players.filter((p) => p.ready).length} mit dem Schreiben fertig` : ''}</strong></p>${people(s, s.players.map((p) => p.id))}` : html`<p class="stage-text">Noch ist niemand da.</p>`,
     },
     next: 'Spiel starten', disabled: s.players.length < 2,
   }),
@@ -44,12 +45,15 @@ export const phases = {
     next: 'Los geht es',
   }),
   frage: (s) => ({
-    page: () => html`${crumb(s)}<h1 class="stage-question">${s.question.title}</h1>
+    page: () => html`${crumb(s)}<div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="answered"></span></div>
       <div class="stage-options" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`,
     parts: { answered: html`${s.answered} von ${s.guessers} getippt` },
     next: 'Auflösen', quiet: true,
-    after: (root) => countdown($('[data-timer]', root), s, () => { $('[data-options]', root).hidden = false; }),
+    after: (root) => {
+      play('start');
+      countdown($('[data-timer]', root), s, () => { $('[data-options]', root).hidden = false; }, () => play('tick'));
+    },
   }),
   ergebnis: (s) => {
     const { correct, options, title, author } = s.question;
@@ -60,11 +64,13 @@ export const phases = {
         <p class="stage-lead">${s.right ? `${s.right} von ${s.guessers} ${s.right === 1 ? 'lag' : 'lagen'} richtig` : 'Niemand lag richtig'}</p>
         ${winner ? html`<div class="row stage-fastest"><span>Am schnellsten:</span>${chip(winner)}<span>+${s.winner.gained}</span></div>` : ''}
         <p class="stage-text">Frage von ${author}</p>`),
+      after: () => play('solution'),
       next: 'Weiter',
     };
   },
   auslosung: (s) => ({
     page: () => middle(html`<h1 class="stage-title">Wahrheit oder Pflicht</h1><ol class="draw">${s.victims.map((id) => html`<li>${faces(s, [id])}</li>`)}</ol>`),
+    after: () => { play('roll', 1.2); },
     next: `${byId(s, s.victims[0])?.name ?? 'Weiter'} fängt an`,
   }),
   strafe: (s) => {
@@ -97,6 +103,7 @@ export const phases = {
     page: () => html`<div class="prizes">${s.prizes.map((p, i) => html`<div class="stage-middle" data-turn ${i ? html`hidden` : ''}><p class="stage-crumb">${p.title}</p>
       ${p.who.length > 1 ? people(s, p.who) : html`<span class="stage-face">${picture(byId(s, p.who[0]))}</span>`}
       <h${i ? 2 : 1} class="stage-huge">${p.who.length > 3 ? `${p.who.length} gleichauf` : p.who.map((id) => byId(s, id).name).join(' und ')}</h${i ? 2 : 1}><p class="stage-lead">${p.text}</p></div>`)}</div>`,
+    after: () => play('solution'),
     next: 'Weiter',
   }),
   ende: (s) => ({
@@ -120,7 +127,8 @@ export function pauseView({ paused }) {
     after: (root) => untilMidnight($('[data-clock]', root), paused.until, () => {
       $('[data-title]', root).textContent = paused.trial ? 'So sieht es aus' : 'Prost!';
       confetti(root);
-    }),
+      play('cheer');
+    }, () => play('tick')),
     next: 'Weiterspielen',
   };
 }

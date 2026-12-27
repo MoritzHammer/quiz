@@ -5,6 +5,7 @@ import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
 import { avatar, AVATARS, chip, picture, shape } from './avatar.js';
+import { shrink } from './foto.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
 import { forgetDrafts, writingView } from './schreiben.js';
 
@@ -21,20 +22,6 @@ async function send(btn, work) {
     haptic('error');
     return false;
   } finally { if (btn) btn.disabled = false; }
-}
-
-/** Quadrat aus der Mitte, 400 px. Spart Datenvolumen, und das Original verlässt das Handy nie. */
-async function shrink(file) {
-  const img = Object.assign(new Image(), { src: URL.createObjectURL(file) });
-  try {
-    await img.decode();
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 400 });
-    canvas.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 400, 400);
-    return await new Promise((done) => { canvas.toBlob(done, 'image/jpeg', 0.85); });
-  } catch {
-    throw new Error('Dieses Bild lässt sich nicht lesen. Nimm ein anderes.');
-  } finally { URL.revokeObjectURL(img.src); }
 }
 
 /** Warst du schon dabei? Zeigt alle, deren Handy gerade nicht verbunden ist. */
@@ -98,7 +85,7 @@ function joinView() {
     const [file] = e.target.files;
     if (!file) return;
     try {
-      const blob = await shrink(file);
+      const blob = await shrink(file, { size: 400, square: true });
       photo = { blob, url: await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); }) };
       pressed('[data-face]', () => false);
       drawPhoto();
@@ -172,7 +159,7 @@ const views = {
       ? waiting('Deine Frage', 'Die anderen tippen gerade. Lass dir nichts anmerken.')
       : html`<div class="stack">
           <div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>
-          ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}<h1 class="serif-heading">${s.question.title}</h1>
+          ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}<h1 class="serif-heading">${s.question.title}</h1>
           <div class="answers" data-part="answers"></div>
         </div>`),
     parts: s.question.mine ? {} : { answers: html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
@@ -238,7 +225,7 @@ function show(s) {
   const moved = state?.step !== s.step;
   state = s;
   render($('[data-me]'), html`<strong>${s.me.score} Punkte</strong>`);
-  if (s.phase === 'schreiben' && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
+  if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
   const { page, parts, after, more = '' } = s.paused ? pauseView(s) : views[s.phase](s);
   const fresh = paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts);
   after?.(fresh);

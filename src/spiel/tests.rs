@@ -91,7 +91,7 @@ async fn neustart_mitten_im_spiel() {
 
     let (_, app, _, spiele) = crate::build(config).await.unwrap();
     assert_eq!(raw(&app, &phone.cookie, "GET", "/mit/api/ich", None).await.1["code"], json!(code));
-    // Nach einem Tag ist es weg, auch aus der Datenbank.
+    // Nach zwei Wochen ist es weg, auch aus der Datenbank.
     spiele.tick(now() + KEEP_MS + 1).await.unwrap();
     assert_eq!(spiele.code_of(1), None);
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM games").fetch_one(&spiele.kit.db).await.unwrap();
@@ -121,14 +121,17 @@ async fn profilbild_nur_als_bild_und_nur_aus_laufenden_spielen() {
     call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
     let code = spiele.code_of(1).unwrap();
     let phone = Phone::join(&app, &spiele, &code, "Anna").await;
-    let upload = |kind: &'static str, body: Vec<u8>| {
-        let req = Request::builder().method("POST").uri("/mit/api/bild").header(header::COOKIE, &phone.cookie).header(header::CONTENT_TYPE, kind).body(Body::from(body)).unwrap();
+    let upload_to = |path: &'static str, kind: &'static str, body: Vec<u8>| {
+        let req = Request::builder().method("POST").uri(path).header(header::COOKIE, &phone.cookie).header(header::CONTENT_TYPE, kind).body(Body::from(body)).unwrap();
         let app = app.clone();
-        async move { send(&app, req, "203.0.113.9").await.0 }
+        async move { send(&app, req, "203.0.113.9").await }
     };
+    let upload = |kind, body| { let sent = upload_to("/mit/api/bild", kind, body); async move { sent.await.0 } };
     let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/web/icons/icon-192.png")).unwrap();
     assert_eq!(upload("image/png", b"<svg onload=alert(1)>".to_vec()).await, 400);
     assert_eq!(upload("text/plain", png.clone()).await, 400);
+    let (status, photo) = upload_to("/mit/api/foto", "image/png", png.clone()).await;
+    assert_eq!((status, &photo["image"]), (200, &json!(spiele.pictures().into_iter().next())));
     assert_eq!(upload("image/png", png).await, 204);
     let id = spiele.pictures().into_iter().next().unwrap();
     let guests = crate::guests_only(&kit, &spiele);

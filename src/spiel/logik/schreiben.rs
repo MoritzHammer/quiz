@@ -5,25 +5,43 @@ use bauhaus_kit::{AppError, AppResult};
 use super::{shuffle, text, Dare, Draft, Game, Penalty, Phase, Player, Question, Task};
 
 impl Game {
-    /// Verschiedene Kategorien für einen Spieler, zuerst die, zu denen es bisher am wenigsten Fragen gibt.
-    pub(super) fn tasks(&self) -> Vec<Task> {
+    /// Gibt einem Spieler so viele Aufträge, wie eingestellt sind: verschiedene Kategorien, zuerst die, zu denen es bisher am
+    /// wenigsten Fragen gibt. Was schon geschrieben ist, bleibt.
+    pub(super) fn assign(&mut self, i: usize) {
+        let want = self.rules.per_player.min(self.rules.rounds);
+        let rounds = self.rules.rounds;
+        let mut tasks = std::mem::take(&mut self.players[i].tasks);
+        tasks.retain(|t| t.question.is_some() || t.category < rounds);
+        while tasks.len() > want {
+            let Some(open) = tasks.iter().rposition(|t| t.question.is_none()) else { break };
+            tasks.remove(open);
+        }
         let load = |c: usize| self.players.iter().flat_map(|p| &p.tasks).filter(|t| t.category == c).count();
-        let mut order: Vec<usize> = (0..self.rules.rounds).collect();
-        shuffle(&mut order);
-        order.sort_by_key(|c| load(*c));
-        order.truncate(self.rules.per_player);
-        order.into_iter().map(|category| Task { category, question: None }).collect()
+        let mut free: Vec<usize> = (0..rounds).filter(|c| tasks.iter().all(|t| t.category != *c)).collect();
+        shuffle(&mut free);
+        free.sort_by_key(|c| load(*c));
+        let missing = want.saturating_sub(tasks.len());
+        tasks.extend(free.into_iter().take(missing).map(|category| Task { category, question: None }));
+        self.players[i].tasks = tasks;
+    }
+
+    /// Schreiben geht in der Überlegungsphase, auf Wunsch auch schon vorher aus der Lobby.
+    pub fn is_writing(&self) -> bool {
+        self.phase == Phase::Schreiben || (self.phase == Phase::Lobby && self.rules.early)
     }
 
     pub(super) fn writing(&mut self, token: &str) -> AppResult<&mut Player> {
-        if self.phase != Phase::Schreiben {
-            return Err(AppError::Conflict("Die Überlegungsphase ist vorbei.".into()));
+        if !self.is_writing() {
+            return Err(AppError::Conflict("Gerade kann man nichts schreiben.".into()));
         }
         self.by_token_mut(token).ok_or(AppError::NotFound)
     }
 
     pub fn write_question(&mut self, token: &str, slot: usize, draft: Draft) -> AppResult<()> {
         let player = self.writing(token)?;
+        if draft.image.as_ref().is_some_and(|i| !player.uploads.contains(i)) {
+            return Err(AppError::bad("Dieses Foto ist nicht angekommen. Nimm es noch einmal."));
+        }
         let task = player.tasks.get_mut(slot).ok_or(AppError::NotFound)?;
         let options = draft.options.iter().map(|o| text(o, 60, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
         if options.len() != 4 || draft.correct >= 4 {
@@ -35,7 +53,7 @@ impl Game {
         if distinct.len() != 4 {
             return Err(AppError::bad("Zwei Antworten sind gleich."));
         }
-        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct });
+        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct, image: draft.image });
         Ok(())
     }
 
@@ -59,7 +77,7 @@ impl Game {
                 let mut order = [0, 1, 2, 3];
                 shuffle(&mut order);
                 questions.push((turn, Question {
-                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(),
+                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(),
                     options: order.iter().map(|i| d.options[*i].clone()).collect(),
                     correct: order.iter().position(|i| *i == d.correct).unwrap_or(0),
                     asked: 0, wrong: 0,

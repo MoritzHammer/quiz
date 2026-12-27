@@ -82,11 +82,13 @@ pub struct Rules {
     pub prizes: bool,
     /// Pause mit Countdown kurz vor Mitternacht.
     pub midnight: bool,
+    /// Fragen schon vor dem Abend schreiben: Wer beitritt, bekommt gleich seine Aufträge.
+    pub early: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true }
+        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false }
     }
 }
 
@@ -111,6 +113,9 @@ pub struct Question {
     pub title: String,
     pub options: Vec<String>,
     pub correct: usize,
+    /// Foto zur Frage, Schlüssel aus `Images`.
+    #[serde(default)]
+    pub image: Option<String>,
     /// So viele konnten antworten, und so viele davon lagen falsch.
     #[serde(default)]
     pub asked: u32,
@@ -130,6 +135,8 @@ pub struct Draft {
     pub title: String,
     pub options: Vec<String>,
     pub correct: usize,
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 /// Wahrheit oder Pflicht, von einem Mitspieler (`by`) oder aus dem Vorrat.
@@ -164,6 +171,8 @@ pub struct Player {
     pub avatar: u8,
     /// Eigenes Foto, Schlüssel aus `Images`. Geht vor dem Avatar.
     pub image: Option<String>,
+    /// Hochgeladene Fotos für Fragen. Nur diese darf der Spieler verwenden.
+    pub uploads: Vec<String>,
     pub score: u32,
     pub streak: u32,
     pub tasks: Vec<Task>,
@@ -279,6 +288,11 @@ impl Game {
         self.players.iter_mut().find(|p| p.token == token)
     }
 
+    /// Alle Fotos dieses Spiels: Profilbilder und die zu Fragen.
+    pub fn images(&self) -> impl Iterator<Item = &String> {
+        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref()))
+    }
+
     pub fn victim(&self) -> Option<&Player> {
         self.victims.first().and_then(|id| self.player(*id))
     }
@@ -330,6 +344,10 @@ impl Game {
             return Err(AppError::Conflict("Die Regeln stehen fest, das Spiel läuft schon.".into()));
         }
         self.rules = rules.check(self.categories.len())?;
+        if self.rules.early {
+            (0..self.players.len()).for_each(|i| self.assign(i));
+            self.step += 1;
+        }
         Ok(())
     }
 
@@ -344,10 +362,12 @@ impl Game {
         if self.players.len() >= MAX_PLAYERS {
             return Err(AppError::Conflict(format!("Das Spiel ist voll, mehr als {MAX_PLAYERS} gehen nicht.")));
         }
-        // Wer in der Überlegungsphase dazukommt, schreibt noch mit. Danach spielt man nur.
-        let tasks = if self.phase == Phase::Schreiben { self.tasks() } else { Vec::new() };
-        self.players.push(Player { id: self.next_id, token, name, alcohol, avatar: avatar % AVATARS, tasks, ..Player::default() });
+        self.players.push(Player { id: self.next_id, token, name, alcohol, avatar: avatar % AVATARS, ..Player::default() });
         self.next_id += 1;
+        // Wer in der Überlegungsphase dazukommt, schreibt noch mit. Danach spielt man nur.
+        if self.is_writing() {
+            self.assign(self.players.len() - 1);
+        }
         Ok(())
     }
 
@@ -408,9 +428,7 @@ impl Game {
                 self.phase = Phase::Erklaerung;
             }
             Phase::Erklaerung => {
-                for i in 0..self.players.len() {
-                    self.players[i].tasks = self.tasks();
-                }
+                (0..self.players.len()).for_each(|i| self.assign(i));
                 self.phase = Phase::Schreiben;
             }
             Phase::Schreiben => self.collect()?,

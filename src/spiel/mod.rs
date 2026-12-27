@@ -26,8 +26,8 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 const TICK: Duration = Duration::from_millis(200);
-/// Ein vergessenes Spiel verschwindet nach einem Tag.
-const KEEP_MS: i64 = 24 * 60 * 60 * 1000;
+/// Ein vergessenes Spiel verschwindet nach zwei Wochen. So lange vorher kann man auch schon Fragen schreiben.
+const KEEP_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
@@ -166,7 +166,7 @@ impl Spiele {
     }
 
     fn pictures(&self) -> HashSet<String> {
-        self.lock().values().flat_map(|e| &e.game.players).filter_map(|p| p.image.clone()).collect()
+        self.lock().values().flat_map(|e| e.game.images()).cloned().collect()
     }
 
     /// Nächtliche Aufgabe: Fotos aus beendeten Spielen löschen.

@@ -61,16 +61,19 @@ export function painter(root) {
   };
 }
 
-/** Lässt Zahl und Balken laufen, solange el in der Seite steht. onOpen, sobald man antworten darf. */
-export function countdown(el, { opens_at: opens, ends_at: ends }, onOpen = () => {}) {
+/** Lässt Zahl und Balken laufen, solange el in der Seite steht. onOpen, sobald man antworten darf, onLate in jeder der letzten fünf Sekunden. */
+export function countdown(el, { opens_at: opens, ends_at: ends }, onOpen = () => {}, onLate = () => {}) {
   let open = false;
+  let last = 6;
   const number = $('[data-seconds]', el);
   const tick = () => {
     if (!el.isConnected) { clearInterval(timer); return; }
     const now = serverNow();
     if (!open && now >= opens) { open = true; onOpen(); }
     const left = Math.max(0, Math.min(ends - now, ends - opens));
-    number.textContent = String(Math.ceil(left / 1000));
+    const seconds = Math.ceil(left / 1000);
+    if (seconds < last && seconds > 0) { last = seconds; onLate(); }
+    number.textContent = String(seconds);
     el.classList.toggle('is-ending', left <= 5000);
     el.style.setProperty('--left', `${(left / (ends - opens)) * 100}%`);
   };
@@ -78,14 +81,14 @@ export function countdown(el, { opens_at: opens, ends_at: ends }, onOpen = () =>
   tick();
 }
 
-/** Zählt in el bis zum Zeitpunkt until herunter. Danach steht dort der Glückwunsch, und onZero läuft einmal. */
-export function untilMidnight(el, until, onZero = () => {}) {
+/** Zählt in el bis zum Zeitpunkt until herunter. Danach steht dort der Glückwunsch, und onZero läuft einmal. onLate: jede der letzten zehn Sekunden. */
+export function untilMidnight(el, until, onZero = () => {}, onLate = () => {}) {
   const tick = () => {
     if (!el.isConnected) { clearInterval(timer); return; }
     const left = Math.ceil((until - serverNow()) / 1000);
     if (left > 0) {
       const text = left > 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : String(left);
-      if (el.textContent !== text) el.textContent = text;
+      if (el.textContent !== text) { el.textContent = text; if (left <= 10) onLate(); }
       return;
     }
     clearInterval(timer);

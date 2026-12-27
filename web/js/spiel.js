@@ -6,6 +6,7 @@ import { confirmDialog, toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake } from '/mit/live.js';
 import { openMenu } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
+import { play, unlock } from './ton.js';
 
 /** Der nächste Jahreswechsel, hier in der Zeitzone des Bildschirms. */
 const newYear = () => new Date(new Date().getFullYear() + 1, 0, 1).getTime();
@@ -38,6 +39,7 @@ function stage({ root, signal }, onGone) {
   const [body, next] = ['[data-body]', '[data-next]'].map((sel) => $(sel, root));
   const paint = painter(body);
   stayAwake(stop.signal);
+  unlock(stop.signal);
 
   const view = (s) => (s.paused ? pauseView(s) : phases[s.phase](s));
   const show = (s) => {
@@ -55,7 +57,7 @@ function stage({ root, signal }, onGone) {
   const forward = async () => {
     // Regeln und Preise kommen einzeln, damit man sie vorlesen kann.
     const turn = $('[data-turn]:not([hidden])', body);
-    if (!state.paused && turn?.nextElementSibling) { turn.hidden = true; turn.nextElementSibling.hidden = false; return; }
+    if (!state.paused && turn?.nextElementSibling) { turn.hidden = true; turn.nextElementSibling.hidden = false; if (state.phase === 'preise') play('solution'); return; }
     const { step, paused } = state;
     if (paused) {
       const early = paused.until > serverNow() && !paused.trial;

@@ -4,6 +4,7 @@ import { $, html } from '/kit/js/dom.js';
 import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
 import { chip } from '/mit/avatar.js';
 import { duration, played, rulesList, sipsText } from './regeln.js';
+import { isLoud, setLoud } from './ton.js';
 
 const sips = [1, 2, 3, 4, 5].map((n) => [n, sipsText(n)]);
 const range = (n) => Array.from({ length: n }, (_, i) => [i + 1, String(i + 1)]);
@@ -15,6 +16,8 @@ export function openMenu(state) {
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
     !state.paused && state.phase !== 'ende' && ['pause', 'Pause'],
     state.phase === 'lobby' && ['rules', 'Einstellungen'],
+    ['sound', isLoud() ? 'Ton aus' : 'Ton an'],
+    state.phase === 'lobby' && ['link', 'Link zum Mitspielen verschicken'],
     ['explain', 'Regeln'],
     ['players', 'Mitspieler'],
     !state.paused && ['trial', 'Countdown zu Mitternacht ausprobieren'],
@@ -30,6 +33,8 @@ export function openMenu(state) {
     pause: () => attempt(() => api.post('/api/spiel/pause', { on: true })),
     trial: () => attempt(() => api.post('/api/spiel/pause', { on: true, trial: true })),
     rules: () => openRules(state),
+    sound: () => setLoud(!isLoud()),
+    link: () => shareLink(state),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
     cards: () => { location.hash = '#/karten'; },
@@ -45,7 +50,21 @@ export function openMenu(state) {
   });
 }
 
+async function shareLink({ link, code, rules }) {
+  const url = `${link}#${code}`;
+  const text = rules.early ? 'Schreib schon mal deine Fragen für unser Silvesterquiz.' : 'Spiel mit beim Silvesterquiz.';
+  try {
+    if (navigator.share) { await navigator.share({ text, url }); return; }
+    await navigator.clipboard.writeText(url);
+    toast('Link kopiert.');
+  } catch (err) {
+    // Abgebrochen ist kein Fehler. Ohne https darf der Browser nicht kopieren.
+    if (err.name !== 'AbortError') openModal({ title: 'Link zum Mitspielen', size: 'small', body: html`<p class="body-copy">${url}</p>` });
+  }
+}
+
 const switches = [
+  ['early', 'Fragen schon vor dem Abend schreiben: Wer den Link öffnet, legt gleich los'],
   ['vote', 'Die Gruppe urteilt, ob eine Strafe geschafft ist'],
   ['joker', 'Joker: Jeder darf einmal seine Strafe weitergeben'],
   ['finale', 'Die letzte Frage zählt doppelt'],
