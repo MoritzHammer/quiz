@@ -1,8 +1,8 @@
-# Für den Abend ohne Internet: Ein Laptop ist der Server, alle sind im selben WLAN. Anleitung in README.md.
+# Für den Abend ohne Internet: Ein Laptop ist der Server, alle sind im selben WLAN. Anleitung in SETUP.md.
 services:
   quiz:
-    build: .
-    image: silvesterquiz:offline
+    build: . # nur nötig, wenn es kein fertiges Image gibt
+    image: ghcr.io/moritzhammer/quiz:${QUIZ_VERSION:-0.1.0}
     container_name: quiz-offline
     ports:
       - "127.0.0.1:8080:8080" # großer Bildschirm, nur auf diesem Laptop

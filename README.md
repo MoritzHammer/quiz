@@ -18,40 +18,7 @@ Vor dem Start einstellbar: Timer, Zahl der Kategorien, Fragen je Person, Zahl de
 AUTH_MODE=none DATA_DIR=./data cargo run   # http://127.0.0.1:8080
 ```
 
-## Auf dem Server
-
-`.env.example` nach `.env` kopieren, anpassen, `docker compose up -d`. Das Image entsteht, sobald auf GitHub ein Release veröffentlicht ist. Der Reverse Proxy leitet mit Authelia weiter und muss `Remote-User` selbst setzen.
-
-Die Gäste haben kein Konto. Dafür braucht Authelia eine Ausnahme, vor der Regel für die ganze Domain:
-
-```yaml
-access_control:
-  rules:
-    - domain: quiz.example.org
-      resources: ['^/(mit|kit)([/?].*)?$']
-      policy: bypass
-```
-
-Alles andere, auch die Spielleitung, bleibt hinter der Anmeldung.
-
-## Ohne Internet
-
-Ein Laptop mit Docker ist der Server, alle Handys sind im selben WLAN. Das WLAN braucht keine Verbindung nach draußen, ein Router ohne Netz oder der Hotspot des Laptops reicht.
-
-**Vorher, solange es Internet gibt:**
-
-```bash
-git clone https://github.com/MoritzHammer/quiz && cd quiz
-LAPTOP_IP=127.0.0.1 docker compose -f docker-compose.offline.yml build
-```
-
-**Am Abend:**
-
-1. Laptop ins WLAN, seine IP nachsehen: Windows `ipconfig`, Mac `ipconfig getifaddr en0`, Linux `hostname -I`.
-2. `LAPTOP_IP=192.168.178.20 docker compose -f docker-compose.offline.yml up -d` mit der eigenen IP. In der Windows-PowerShell: `$env:LAPTOP_IP="192.168.178.20"; docker compose -f docker-compose.offline.yml up -d`.
-3. Auf dem Laptop http://127.0.0.1:8080 öffnen. Der QR-Code zeigt auf die IP des Laptops.
-
-Fragt die Firewall, den Zugriff im privaten Netz erlauben. Öffnet sich am Handy nichts, sind Geräte im WLAN oft voneinander getrennt, typisch für Gastnetze. Dann das normale WLAN oder den Hotspot nehmen. Einmal vorher mit einem Handy testen.
+Auf dem eigenen Server oder ohne Internet auf einem Laptop: [SETUP.md](SETUP.md).
 
 ## Prüfen
 

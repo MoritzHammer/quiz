@@ -1,24 +1,28 @@
+# Docker Compose Stack: quiz (Portainer: Stacks -> Add stack -> Repository). Anleitung in SETUP.md.
 services:
   quiz:
-    # Feste Version, damit kein Update ungeplant die Datenbank umstellt.
-    image: ghcr.io/moritzhammer/quiz:${APP_VERSION:?APP_VERSION in .env setzen}
+    # Fertiges Image, GitHub Actions baut es bei jedem Release. Feste Version, damit kein Update ungeplant
+    # die Datenbank umstellt. Andere Version: QUIZ_VERSION setzen, z. B. latest.
+    image: ghcr.io/moritzhammer/quiz:${QUIZ_VERSION:-0.1.0}
     container_name: quiz
     restart: unless-stopped
-    ports: ["${BIND_IP:-127.0.0.1}:${PORT:-8090}:8080"]
+    ports:
+      # Läuft der Proxy auf demselben Host, QUIZ_BIND_ADDR=127.0.0.1 setzen.
+      - "${QUIZ_BIND_ADDR:-0.0.0.0}:${QUIZ_PORT:-8090}:8080"
     environment:
       TZ: Europe/Berlin
-      AUTH_MODE: authelia
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?IP des Reverse Proxys in .env setzen}
-      # Sieht in den Einstellungen die Verwaltung. Leer: niemand.
-      ADMIN_USER: ${ADMIN_USER:-}
+      AUTH_MODE: ${AUTH_MODE:-authelia}
+      # Nur diese Proxy-IPs dürfen den angemeldeten Namen senden. Niemals breite Netze wie 10.0.0.0/8 eintragen.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
+      # Sieht in den Einstellungen die Verwaltung.
+      ADMIN_USER: ${ADMIN_USER:-moritz}
       # Nur nötig, wenn Authelia nicht unter auth.<Domain> liegt.
       LOGOUT_URL: ${LOGOUT_URL:-}
-      # Tägliche Sicherung und Aufräumen, Ortszeit. "off" schaltet beides ab.
-      NIGHTLY_TIME: "${NIGHTLY_TIME:-03:30}"
-      # Leer gilt wie nicht gesetzt, siehe .env.
-      SECRET_KEY: ${SECRET_KEY:-}
       # Steht im QR-Code. Leer: die Adresse, unter der du die Seite gerade offen hast.
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Tägliche Sicherung und Aufräumen, Ortszeit. "off" schaltet beides ab.
+      NIGHTLY_TIME: "${NIGHTLY_TIME:-03:30}"
+      SECRET_KEY: ${SECRET_KEY:-}
       LAN_SERVICES: ${LAN_SERVICES:-}
     volumes: ["data:/data"]
     read_only: true
@@ -27,5 +31,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
     pids_limit: 128
+    labels:
+      # Die App hat eine Datenbank: keine Updates ohne dich.
+      - "wud.watch=false"
 volumes:
   data:

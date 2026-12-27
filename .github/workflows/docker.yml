@@ -1,0 +1,141 @@
+name: Prüfen und veröffentlichen
+
+# Ablauf wie bei MoritzHammer/library. Geprüft wird bei jedem Push auf main und bei jedem Pull Request.
+# Das Image wird nur veröffentlicht, wenn
+#   a) auf GitHub ein Release veröffentlicht wird (Tag vX.Y.Z), oder
+#   b) der Workflow von Hand gestartet wird (Testbuild mit sha-Tag, ohne latest).
+# Ein Push auf main baut das Image nur zur Probe und lädt nichts hoch.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/moritzhammer/quiz
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - name: Kit-Regeln
+        run: node kit/check.mjs
+      - name: Compose-Dateien und Version prüfen
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml config --quiet
+          LAPTOP_IP=127.0.0.1 docker compose -f docker-compose.offline.yml config --quiet
+          version="$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n 1)"
+          for file in docker-compose.yml docker-compose.offline.yml; do
+            grep -q "QUIZ_VERSION:-${version}}" "$file" || { echo "::error::$file nennt nicht die Version $version aus Cargo.toml"; exit 1; }
+          done
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Browser-Tests
+        working-directory: tests/e2e
+        run: npm ci && npx playwright install --with-deps chromium && npm test
+      - name: Bericht hochladen
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report
+          path: tests/e2e/test-results/
+          retention-days: 7
+
+  docker:
+    needs: [test, e2e]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    # Nie zwei Veröffentlichungen gleichzeitig, damit :latest eindeutig bleibt.
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - name: Image-Tags bestimmen und Version prüfen
+        id: tags
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version="sha-${SHA}"
+          tags="${IMAGE}:${version}"
+          if [ "$EVENT" = "release" ]; then
+            if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+              echo "::error::Release-Tag '$TAG' entspricht nicht dem Muster vX.Y.Z"
+              exit 1
+            fi
+            version="${TAG#v}"
+            cargo_version="$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n 1)"
+            if [ "$version" != "$cargo_version" ]; then
+              echo "::error::Release-Tag '$TAG' passt nicht zur Version in Cargo.toml ($cargo_version)"
+              exit 1
+            fi
+            tags="${tags},${IMAGE}:${version}"
+            if [ "$PRERELEASE" != "true" ]; then
+              tags="${tags},${IMAGE}:$(printf '%s' "$version" | cut -d. -f1,2),${IMAGE}:latest"
+            fi
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: Bei GitHub Container Registry anmelden
+        if: github.event_name != 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Image bauen, bei einem Release auch veröffentlichen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.event_name != 'push' }}
+          load: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Startet das Image mit beiden Compose-Dateien?
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n 1)"
+          docker tag "${IMAGE}:sha-${GITHUB_SHA}" "${IMAGE}:${version}"
+          docker compose up -d --pull never --wait
+          docker compose exec quiz curl -fsS http://127.0.0.1:8080/health
+          docker compose down
+          export LAPTOP_IP=127.0.0.1
+          docker compose -f docker-compose.offline.yml up -d --pull never --wait
+          curl -fsSL http://127.0.0.1:8081/ | grep -q Mitspielen
+          curl -fsS http://127.0.0.1:8080/api/spiel
+          docker compose -f docker-compose.offline.yml down
