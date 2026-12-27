@@ -1,0 +1,31 @@
+/* Die Seite der Mitspieler, gemacht für ein Handy in einer Hand. */
+.mit { max-width: 560px; }
+.main-shell { padding-bottom: calc(var(--space-7) + env(safe-area-inset-bottom)); }
+.wordmark { font-size: var(--text-lg); }
+[data-me] { font-size: var(--text-sm); }
+.center { align-items: center; text-align: center; }
+.big-face { --face: 112px; }
+
+.faces { display: grid; grid-template-columns: repeat(6, minmax(var(--tap), 1fr)); gap: var(--space-1); border: 0; }
+.faces button { display: grid; place-items: center; min-height: 52px; border: 2px solid transparent; border-radius: var(--radius-md); --face: 38px; }
+.faces button[aria-pressed="true"] { border-color: var(--ink); background: var(--surface); }
+
+.code-input { max-width: 8em; text-transform: uppercase; font-weight: 700; letter-spacing: 0.2em; }
+.seg-group.is-wide { display: flex; }
+.btn.is-big { width: 100%; min-height: 56px; font-size: var(--text-lg); }
+
+.answers { display: grid; gap: var(--space-3); }
+.answers .option { min-height: 76px; font-size: var(--text-lg); }
+.answers .option:disabled { opacity: 0.35; }
+.answers .option.is-mine:disabled { opacity: 1; outline: 3px solid var(--ink); outline-offset: 2px; }
+
+.write-option { display: grid; grid-template-columns: var(--tap) 1fr; align-items: center; }
+.write-option input[type="radio"] { width: 24px; height: 24px; }
+.write-option .radio-box { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); }
+.write-option .radio-box:has(:checked) + .input { border-color: var(--green); border-width: 2px; }
+
+.verdict { padding: var(--space-6) var(--space-4); border-radius: var(--radius-md); }
+.verdict--right { background: var(--green); color: var(--on-color); }
+.verdict--wrong { background: var(--red); color: var(--on-color); }
+.verdict--calm { background: var(--surface); }
+.dare-text { font-family: var(--font-serif); font-size: var(--title-md); line-height: 1.15; overflow-wrap: anywhere; }

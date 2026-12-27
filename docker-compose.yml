@@ -1,0 +1,31 @@
+services:
+  quiz:
+    # Feste Version, damit kein Update ungeplant die Datenbank umstellt.
+    image: ghcr.io/moritzhammer/quiz:${APP_VERSION:?APP_VERSION in .env setzen}
+    container_name: quiz
+    restart: unless-stopped
+    ports: ["${BIND_IP:-127.0.0.1}:${PORT:-8090}:8080"]
+    environment:
+      TZ: Europe/Berlin
+      AUTH_MODE: authelia
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?IP des Reverse Proxys in .env setzen}
+      # Sieht in den Einstellungen die Verwaltung. Leer: niemand.
+      ADMIN_USER: ${ADMIN_USER:-}
+      # Nur nötig, wenn Authelia nicht unter auth.<Domain> liegt.
+      LOGOUT_URL: ${LOGOUT_URL:-}
+      # Tägliche Sicherung und Aufräumen, Ortszeit. "off" schaltet beides ab.
+      NIGHTLY_TIME: "${NIGHTLY_TIME:-03:30}"
+      # Leer gilt wie nicht gesetzt, siehe .env.
+      SECRET_KEY: ${SECRET_KEY:-}
+      # Steht im QR-Code. Leer: die Adresse, unter der du die Seite gerade offen hast.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      LAN_SERVICES: ${LAN_SERVICES:-}
+    volumes: ["data:/data"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+volumes:
+  data:

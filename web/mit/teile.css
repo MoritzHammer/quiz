@@ -1,0 +1,30 @@
+/* Gemeinsam für den großen Bildschirm und die Handys. Nur Tokens aus /kit/css/tokens.css. */
+.face { width: 1em; height: 1em; flex: none; font-size: var(--face, 32px); object-fit: cover; border-radius: 50%; overflow: visible; }
+svg.face { border-radius: 0; }
+.face--red .face-head { fill: var(--red); }
+.face--blue .face-head { fill: var(--blue); }
+.face--green .face-head { fill: var(--green); }
+.face--yellow .face-head { fill: var(--yellow); }
+.face-ink { fill: var(--on-color); }
+.face--yellow .face-ink { fill: var(--on-yellow); }
+.face-line { fill: none; stroke: var(--on-color); stroke-width: 2.5; stroke-linecap: round; }
+.face--yellow .face-line { stroke: var(--on-yellow); }
+.face-hat { fill: var(--ink); }
+
+.chip { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; font-weight: 700; }
+.chip-name { overflow-wrap: anywhere; }
+
+/* Die vier Antworten: feste Bauhaus-Flächen, Form und Farbe gehören zusammen. */
+.option { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 64px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.option > span { min-width: 0; }
+.option--0 { background: var(--red); color: var(--on-color); }
+.option--1 { background: var(--blue); color: var(--on-color); }
+.option--2 { background: var(--yellow); color: var(--on-yellow); }
+.option--3 { background: var(--green); color: var(--on-color); }
+.shape { width: 28px; height: 28px; flex: none; }
+
+.timer { display: flex; align-items: center; gap: var(--space-4); }
+.timer-bar { flex: 1; height: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; }
+.timer-bar > span { display: block; width: var(--left, 100%); height: 100%; background: var(--blue); }
+.timer.is-ending .timer-bar > span { background: var(--red); }
+.timer.is-ending .big-number { color: var(--red); }

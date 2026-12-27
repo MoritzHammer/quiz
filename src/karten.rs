@@ -1,0 +1,236 @@
+//! Karten: Kategorien und Strafen, die der Spielleiter vorbereitet. Jeder Nutzer hat seine eigenen.
+
+use std::collections::HashSet;
+
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::Response,
+    routing::{get, post, put},
+    Json, Router,
+};
+use bauhaus_kit::{begin_write, csv_download, json_download, AppError, AppResult, CurrentUser, ImportFile, Importer, Kit};
+use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
+
+use crate::spiel::logik::{Category, Penalty};
+
+const KINDS: [&str; 3] = ["kategorie", "wahrheit", "pflicht"];
+/// Was ein neuer Nutzer vorfindet.
+const START: &str = include_str!("karten.json");
+
+pub fn routes(kit: Kit) -> Router {
+    Router::new()
+        .route("/karten", get(list).post(create))
+        .route("/karten/{id}", put(update).delete(remove))
+        .route("/karten/{id}/restore", post(restore))
+        .route("/export.csv", get(export_csv))
+        .route("/export.json", get(export_json))
+        .with_state(kit)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Card {
+    id: i64,
+    kind: String,
+    title: String,
+    hint: String,
+}
+
+#[derive(Deserialize)]
+pub struct CardInput {
+    kind: String,
+    title: String,
+    #[serde(default)]
+    hint: String,
+}
+
+impl CardInput {
+    fn check(self) -> AppResult<Self> {
+        let clean = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let kind = self.kind.trim().to_lowercase();
+        let max = if kind == "kategorie" { 40 } else { 160 };
+        let title = clean(&self.title);
+        if !KINDS.contains(&kind.as_str()) {
+            return Err(AppError::bad("Die Art ist Kategorie, Wahrheit oder Pflicht."));
+        }
+        if title.is_empty() || title.chars().count() > max {
+            return Err(AppError::bad(format!("Der Text braucht 1 bis {max} Zeichen.")));
+        }
+        let hint = if kind == "kategorie" { clean(&self.hint) } else { String::new() };
+        if hint.chars().count() > 160 {
+            return Err(AppError::bad("Der Hinweis hat höchstens 160 Zeichen."));
+        }
+        Ok(Self { kind, title, hint })
+    }
+}
+
+async fn insert(db: &mut SqliteConnection, user_id: i64, c: &CardInput) -> AppResult<()> {
+    sqlx::query("INSERT INTO cards (user_id, kind, title, hint) VALUES (?, ?, ?, ?)").bind(user_id).bind(&c.kind).bind(&c.title).bind(&c.hint).execute(db).await?;
+    Ok(())
+}
+
+/// Alle Karten. Wer noch nie welche hatte, auch keine gelöschten, bekommt den Startsatz.
+async fn all(kit: &Kit, user: &CurrentUser) -> AppResult<Vec<Card>> {
+    let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM cards WHERE user_id = ?)").bind(user.id).fetch_one(&kit.db).await?;
+    if !known {
+        let mut tx = begin_write(&kit.db).await?;
+        // Noch einmal in der Transaktion: Zwei Anfragen zugleich legen den Satz sonst doppelt an.
+        if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM cards WHERE user_id = ?)").bind(user.id).fetch_one(&mut *tx).await? {
+            for card in serde_json::from_str::<Vec<CardInput>>(START)? {
+                insert(&mut tx, user.id, &card.check()?).await?;
+            }
+        }
+        tx.commit().await?;
+    }
+    Ok(sqlx::query_as("SELECT id, kind, title, hint FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
+}
+
+/// Kategorien und Vorrat an Strafen für ein neues Spiel.
+pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>, Vec<(Penalty, String)>)> {
+    let (mut categories, mut dares) = (Vec::new(), Vec::new());
+    for c in all(kit, user).await? {
+        match c.kind.as_str() {
+            "wahrheit" => dares.push((Penalty::Wahrheit, c.title)),
+            "pflicht" => dares.push((Penalty::Pflicht, c.title)),
+            _ => categories.push(Category { title: c.title, hint: c.hint }),
+        }
+    }
+    Ok((categories, dares))
+}
+
+async fn list(State(kit): State<Kit>, user: CurrentUser) -> AppResult<Json<Vec<Card>>> {
+    Ok(Json(all(&kit, &user).await?))
+}
+
+async fn create(State(kit): State<Kit>, user: CurrentUser, Json(input): Json<CardInput>) -> AppResult<StatusCode> {
+    let input = input.check()?;
+    insert(&mut *kit.db.acquire().await?, user.id, &input).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn update(State(kit): State<Kit>, user: CurrentUser, Path(id): Path<i64>, Json(input): Json<CardInput>) -> AppResult<StatusCode> {
+    let c = input.check()?;
+    let done = sqlx::query("UPDATE cards SET kind = ?, title = ?, hint = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
+        .bind(c.kind).bind(c.title).bind(c.hint).bind(id).bind(user.id)
+        .execute(&kit.db)
+        .await?;
+    if done.rows_affected() == 0 { Err(AppError::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
+}
+
+async fn remove(State(kit): State<Kit>, user: CurrentUser, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    set_deleted(&kit, &user, id, true).await
+}
+
+async fn restore(State(kit): State<Kit>, user: CurrentUser, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    set_deleted(&kit, &user, id, false).await
+}
+
+async fn set_deleted(kit: &Kit, user: &CurrentUser, id: i64, deleted: bool) -> AppResult<StatusCode> {
+    let done = sqlx::query(
+        "UPDATE cards SET deleted_at = CASE WHEN ?1 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END
+         WHERE id = ?2 AND user_id = ?3 AND (deleted_at IS NULL) = ?1",
+    )
+    .bind(deleted)
+    .bind(id)
+    .bind(user.id)
+    .execute(&kit.db)
+    .await?;
+    if done.rows_affected() == 0 { Err(AppError::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
+}
+
+async fn export_csv(State(kit): State<Kit>, user: CurrentUser) -> AppResult<Response> {
+    csv_download("karten", &["Art", "Text", "Hinweis"], all(&kit, &user).await?.into_iter().map(|c| vec![c.kind, c.title, c.hint]))
+}
+
+async fn export_json(State(kit): State<Kit>, user: CurrentUser) -> AppResult<Response> {
+    json_download("karten", &all(&kit, &user).await?)
+}
+
+/// CSV mit den Spalten Art und Text, auf Wunsch Hinweis, wie sie der eigene Export schreibt.
+#[derive(Clone)]
+pub struct Import;
+
+fn key(kind: &str, title: &str) -> String {
+    format!("{kind}|{}", title.to_lowercase())
+}
+
+impl Importer for Import {
+    type Item = CardInput;
+
+    fn parse(&self, file: &ImportFile) -> AppResult<Vec<Result<CardInput, String>>> {
+        let table = file.csv()?;
+        let (kind, title, hint) = (table.require(&["Art"])?, table.require(&["Text"])?, table.column(&["Hinweis"]));
+        let cell = |row: &bauhaus_kit::transfer::Row, column| row.get(column).unwrap_or_default().to_string();
+        Ok(table
+            .rows
+            .iter()
+            .map(|row| CardInput { kind: cell(row, Some(kind)), title: cell(row, Some(title)), hint: cell(row, hint) }.check().map_err(|e| e.to_string()))
+            .collect())
+    }
+
+    fn describe(&self, item: &CardInput) -> (String, String) {
+        (item.title.clone(), item.kind.clone())
+    }
+
+    fn key(&self, item: &CardInput) -> String {
+        key(&item.kind, &item.title)
+    }
+
+    async fn existing(&self, db: &mut SqliteConnection, user: &CurrentUser) -> AppResult<HashSet<String>> {
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT kind, title FROM cards WHERE user_id = ? AND deleted_at IS NULL").bind(user.id).fetch_all(db).await?;
+        Ok(rows.iter().map(|(k, t)| key(k, t)).collect())
+    }
+
+    async fn insert(&self, db: &mut SqliteConnection, user: &CurrentUser, item: &CardInput) -> AppResult<()> {
+        insert(db, user.id, item).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bauhaus_kit::testing::{call, config};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn startsatz_hat_zehn_kategorien_und_kommt_nur_einmal() {
+        let (_, app, ..) = crate::build(config("start")).await.unwrap();
+        let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
+        let count = |kind: &str| cards.as_array().unwrap().iter().filter(|c| c["kind"] == kind).count();
+        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht")), (10, 20, 20));
+        for c in cards.as_array().unwrap() {
+            assert_eq!(call(&app, "alice", "DELETE", &format!("/api/karten/{}", c["id"]), None).await.0, 204);
+        }
+        assert_eq!(call(&app, "alice", "GET", "/api/karten", None).await.1, json!([]), "Gelöschtes kommt nicht zurück");
+        assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 400, "ohne Kategorien kein Spiel");
+    }
+
+    /// Pflichttest für jeden Bereich: Ein zweiter Nutzer darf nichts sehen und nichts ändern.
+    #[tokio::test]
+    async fn zweiter_nutzer_kommt_nicht_an_fremde_daten() {
+        let (_, app, ..) = crate::build(config("isolation")).await.unwrap();
+        call(&app, "alice", "GET", "/api/karten", None).await;
+        assert_eq!(call(&app, "alice", "POST", "/api/karten", Some(json!({ "kind": "wahrheit", "title": "Geheim" }))).await.0, 204);
+        let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
+        let path = format!("/api/karten/{}", cards.as_array().unwrap().last().unwrap()["id"]);
+
+        let (_, export) = call(&app, "bob", "GET", "/api/export.json", None).await;
+        assert!(!export.to_string().contains("Geheim"));
+        assert_eq!(call(&app, "bob", "PUT", &path, Some(json!({ "kind": "wahrheit", "title": "x" }))).await.0, 404);
+        assert_eq!(call(&app, "bob", "DELETE", &path, None).await.0, 404);
+        assert_eq!(call(&app, "alice", "DELETE", &path, None).await.0, 204);
+        assert_eq!(call(&app, "bob", "GET", "/api/trash", None).await.1, json!([]));
+        assert_eq!(call(&app, "bob", "POST", &format!("{path}/restore"), None).await.0, 404);
+        assert_eq!(call(&app, "alice", "POST", &format!("{path}/restore"), None).await.0, 204);
+    }
+
+    #[tokio::test]
+    async fn eingaben_werden_geprueft() {
+        let (_, app, ..) = crate::build(config("eingaben")).await.unwrap();
+        for bad in [json!({ "kind": "wahrheit", "title": "  " }), json!({ "kind": "tanzen", "title": "a" }), json!({ "kind": "kategorie", "title": "a".repeat(41) })] {
+            let (status, body) = call(&app, "alice", "POST", "/api/karten", Some(bad)).await;
+            assert_eq!(status, 400);
+            assert!(body["message"].is_string());
+        }
+    }
+}

@@ -1,0 +1,22 @@
+# Für den Abend ohne Internet: Ein Laptop ist der Server, alle sind im selben WLAN. Anleitung in README.md.
+services:
+  quiz:
+    build: .
+    image: silvesterquiz:offline
+    container_name: quiz-offline
+    ports:
+      - "127.0.0.1:8080:8080" # großer Bildschirm, nur auf diesem Laptop
+      - "0.0.0.0:8081:8081"   # Handys, ohne Zugriff auf die Spielleitung
+    environment:
+      TZ: Europe/Berlin
+      AUTH_MODE: none
+      GUEST_ADDR: 0.0.0.0:8081
+      PUBLIC_URL: "http://${LAPTOP_IP:?IP des Laptops angeben, z. B. LAPTOP_IP=192.168.178.20}:8081"
+      NIGHTLY_TIME: "off"
+    volumes: ["data:/data"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

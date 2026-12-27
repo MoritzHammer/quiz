@@ -1,0 +1,272 @@
+//! Laufende Spiele im Arbeitsspeicher. Ein Takt schließt Fragen und schreibt Geändertes in die Datenbank, damit ein
+//! Neustart mitten in der Party nichts kostet.
+
+pub mod gast;
+pub mod host;
+pub mod logik;
+
+use std::{
+    collections::{HashMap, HashSet},
+    convert::Infallible,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use axum::{
+    http::{HeaderName, HeaderValue},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
+};
+use bauhaus_kit::{AppError, AppResult, Images, Kit};
+use futures_util::stream;
+use logik::Game;
+use serde_json::Value;
+use tokio::sync::watch;
+
+const TICK: Duration = Duration::from_millis(200);
+/// Ein vergessenes Spiel verschwindet nach einem Tag.
+const KEEP_MS: i64 = 24 * 60 * 60 * 1000;
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+struct Entry {
+    game: Game,
+    changed: watch::Sender<()>,
+    dirty: bool,
+    touched: i64,
+}
+
+#[derive(Clone)]
+pub struct Spiele {
+    kit: Kit,
+    images: Images,
+    games: Arc<Mutex<HashMap<String, Entry>>>,
+    /// Wird beim Beenden wahr. Sonst hielten offene Verbindungen den Container bis zum harten Abbruch fest.
+    stop: Arc<watch::Sender<bool>>,
+}
+
+impl Spiele {
+    pub async fn load(kit: Kit) -> anyhow::Result<Self> {
+        let rows: Vec<(String, i64)> = sqlx::query_as("SELECT state, updated_at FROM games").fetch_all(&kit.db).await?;
+        let images = Images::new(&kit.config, "bilder")?;
+        let mut games = HashMap::new();
+        for (state, touched) in rows {
+            match serde_json::from_str::<Game>(&state) {
+                Ok(game) => { games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty: false, touched }); }
+                // Nach einem Update mit anderem Aufbau: lieber ohne das alte Spiel starten als gar nicht.
+                Err(err) => tracing::warn!(%err, "saved game is unreadable, ignored"),
+            }
+        }
+        Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
+    }
+
+    /// Startet den Takt und beendet beim Herunterfahren alle offenen Verbindungen.
+    pub fn spawn(&self) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            use tokio::signal::unix::{signal, SignalKind};
+            match signal(SignalKind::terminate()) {
+                Ok(mut term) => { tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} } }
+                Err(_) => { let _ = tokio::signal::ctrl_c().await; }
+            }
+            me.stop.send_replace(true);
+        });
+        let me = self.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(TICK);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                if let Err(err) = me.tick(now()).await {
+                    tracing::error!(error = ?err, "saving games failed");
+                }
+            }
+        });
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
+        self.games.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    async fn tick(&self, now: i64) -> anyhow::Result<()> {
+        let mut save = Vec::new();
+        let mut old = Vec::new();
+        {
+            let mut games = self.lock();
+            for e in games.values_mut() {
+                if e.game.is_due(now) {
+                    e.game.close();
+                    e.dirty = true;
+                    e.changed.send_replace(());
+                }
+                if e.dirty {
+                    save.push((e.game.code.clone(), e.game.user_id, serde_json::to_string(&e.game)?));
+                    e.dirty = false;
+                    e.touched = now;
+                }
+            }
+            games.retain(|_, e| {
+                let keep = now - e.touched < KEEP_MS;
+                if !keep { old.push(e.game.user_id); }
+                keep
+            });
+        }
+        for (i, (_, user_id, state)) in save.iter().enumerate() {
+            // Gibt es das Konto nicht mehr, wird nichts geschrieben.
+            let done = sqlx::query(
+                "INSERT INTO games (user_id, state, updated_at) SELECT id, ?2, ?3 FROM users WHERE id = ?1
+                 ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
+            )
+            .bind(user_id)
+            .bind(state)
+            .bind(now)
+            .execute(&self.kit.db)
+            .await;
+            if let Err(err) = done {
+                // Beim nächsten Takt noch einmal, für dieses und alle dahinter.
+                let mut games = self.lock();
+                for (code, ..) in &save[i..] {
+                    if let Some(e) = games.get_mut(code) { e.dirty = true; }
+                }
+                return Err(err.into());
+            }
+        }
+        for user_id in old {
+            sqlx::query("DELETE FROM games WHERE user_id = ?").bind(user_id).execute(&self.kit.db).await?;
+        }
+        Ok(())
+    }
+
+    /// Ändert ein Spiel und sagt allen Zuschauern Bescheid. Bei einem Fehler bleibt es still.
+    fn change<T>(&self, code: &str, work: impl FnOnce(&mut Game) -> AppResult<T>) -> AppResult<T> {
+        let mut games = self.lock();
+        let e = games.get_mut(code).ok_or(AppError::NotFound)?;
+        let out = work(&mut e.game)?;
+        e.dirty = true;
+        e.changed.send_replace(());
+        Ok(out)
+    }
+
+    fn read<T>(&self, code: &str, look: impl FnOnce(&Game) -> Option<T>) -> Option<T> {
+        self.lock().get(code).and_then(|e| look(&e.game))
+    }
+
+    fn pictures(&self) -> HashSet<String> {
+        self.lock().values().flat_map(|e| &e.game.players).filter_map(|p| p.image.clone()).collect()
+    }
+
+    /// Nächtliche Aufgabe: Fotos aus beendeten Spielen löschen.
+    pub async fn sweep(&self) -> anyhow::Result<()> {
+        self.images.sweep(&self.pictures()).await?;
+        Ok(())
+    }
+
+    /// Wartet auf das Herunterfahren.
+    pub async fn stopped(&self) {
+        let _ = self.stop.subscribe().wait_for(|s| *s).await;
+    }
+
+    fn code_of(&self, user_id: i64) -> Option<String> {
+        self.lock().values().find(|e| e.game.user_id == user_id).map(|e| e.game.code.clone())
+    }
+
+    /// Vier Buchstaben ohne I und O, die sich am Fernseher mit 1 und 0 verwechseln lassen.
+    fn insert(&self, user_id: i64, make: impl FnOnce(String) -> Game) -> AppResult<()> {
+        const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+        let mut games = self.lock();
+        if games.values().any(|e| e.game.user_id == user_id && e.game.phase != logik::Phase::Ende) {
+            return Err(AppError::Conflict("Es läuft schon ein Spiel.".into()));
+        }
+        let code = loop {
+            let mut bytes = [0u8; 4];
+            getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("Zufall: {e}"))?;
+            let code: String = bytes.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect();
+            if !games.contains_key(&code) { break code; }
+        };
+        games.retain(|_, e| e.game.user_id != user_id);
+        games.insert(code.clone(), Entry { game: make(code), changed: watch::Sender::new(()), dirty: true, touched: now() });
+        Ok(())
+    }
+
+    /// Beendet das Spiel eines Nutzers, auch in der Datenbank.
+    pub async fn remove(&self, user_id: i64) -> AppResult<()> {
+        self.lock().retain(|_, e| e.game.user_id != user_id);
+        sqlx::query("DELETE FROM games WHERE user_id = ?").bind(user_id).execute(&self.kit.db).await?;
+        Ok(())
+    }
+
+    /// Zählt eine offene Verbindung des Spielers, bis der Rückgabewert verschwindet.
+    fn connect(&self, code: &str, token: &str) -> Online {
+        self.count(code, token, true);
+        Online { spiele: self.clone(), code: code.into(), token: token.into() }
+    }
+
+    fn count(&self, code: &str, token: &str, up: bool) {
+        let mut games = self.lock();
+        let Some(e) = games.get_mut(code) else { return };
+        if let Some(p) = e.game.by_token_mut(token) {
+            p.online = if up { p.online + 1 } else { p.online.saturating_sub(1) };
+            e.changed.send_replace(());
+        }
+    }
+
+    /// Schickt die Sicht `view` bei jeder Änderung. Ist sie `None`, kommt das Ereignis `weg` und die Verbindung endet.
+    fn live(&self, code: String, online: Option<Online>, view: impl Fn(&Game) -> Option<Value> + Send + Sync + 'static) -> Response {
+        let changed = self.lock().get(&code).map(|e| e.changed.subscribe());
+        let start = (changed, self.stop.subscribe(), None::<Value>, online, self.clone(), Arc::new(view));
+        let events = stream::unfold(start, move |(mut changed, mut stop, last, online, me, view)| {
+            let code = code.clone();
+            async move {
+                loop {
+                    if *stop.borrow() { return None; }
+                    let Some(rx) = changed.as_mut() else {
+                        // Erst „weg“ melden, dann enden.
+                        if last == Some(Value::Null) { return None; }
+                        let end = Event::default().event("weg").data("{}");
+                        return Some((Ok::<_, Infallible>(end), (None, stop, Some(Value::Null), online, me, view)));
+                    };
+                    rx.borrow_and_update();
+                    match me.read(&code, |g| view(g)) {
+                        None => { changed = None; continue; }
+                        // Nur senden, was sich für diesen Zuschauer geändert hat.
+                        Some(v) if last.as_ref() != Some(&v) => {
+                            let mut data = v.clone();
+                            data["now"] = now().into();
+                            let event = Event::default().event("stand").retry(Duration::from_secs(1)).data(data.to_string());
+                            return Some((Ok(event), (changed, stop, Some(v), online, me, view)));
+                        }
+                        Some(_) => {}
+                    }
+                    let closed = tokio::select! {
+                        r = rx.changed() => r.is_err(),
+                        _ = stop.changed() => return None,
+                    };
+                    if closed { changed = None; }
+                }
+            }
+        });
+        let mut resp = Sse::new(events).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))).into_response();
+        // Nginx würde die Ereignisse sonst sammeln, bis sein Puffer voll ist.
+        resp.headers_mut().insert(HeaderName::from_static("x-accel-buffering"), HeaderValue::from_static("no"));
+        resp
+    }
+}
+
+struct Online {
+    spiele: Spiele,
+    code: String,
+    token: String,
+}
+
+impl Drop for Online {
+    fn drop(&mut self) {
+        self.spiele.count(&self.code, &self.token, false);
+    }
+}
+
+#[cfg(test)]
+mod tests;
