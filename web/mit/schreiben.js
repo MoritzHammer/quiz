@@ -62,6 +62,7 @@ function draw(root, s, send) {
   } else {
     const task = s.tasks[open];
     const q = saved ?? task.question ?? { title: '', options: ['', '', '', ''], correct: 0, image: null };
+    const kinds = [['wahl', 'Antworten'], ...(s.estimates ? [['zahl', 'Zahl']] : []), ...(s.polls ? [['stimmen', 'Abstimmung']] : [])];
     render(root, html`<div data-writing><form class="stack">
       <p class="meta-label">${step}</p>
       <h1 class="section-title">${task.category}</h1>
@@ -69,7 +70,7 @@ function draw(root, s, send) {
       <div class="field"><label for="title">Deine Frage</label><textarea class="textarea" id="title" required maxlength="160">${q.title}</textarea></div>
       <input type="file" accept="image/*" id="question-photo" hidden>
       <div class="stack stack--tight" data-photo></div>
-      ${s.estimates ? html`<div class="seg-group is-wide" role="group" aria-label="Art der Frage"><button type="button" data-kind="wahl" aria-pressed="${!q.number}">Vier Antworten</button><button type="button" data-kind="zahl" aria-pressed="${Boolean(q.number)}">Zahl schätzen</button></div>` : ''}
+      ${kinds.length > 1 ? html`<div class="seg-group is-wide" role="group" aria-label="Art der Frage">${kinds.map(([key, label]) => html`<button type="button" data-kind="${key}">${label}</button>`)}</div>` : ''}
       <fieldset class="field" data-when="wahl"><legend>Vier Antworten, markiere die richtige</legend>
         <div class="stack stack--tight">${(q.options.length ? q.options : ['', '', '', '']).map((o, i) => html`<div class="write-option">
           <label class="radio-box"><input type="radio" name="correct" value="${i}" ${q.correct === i ? html`checked` : ''} aria-label="Antwort ${i + 1} ist richtig"></label>
@@ -78,6 +79,7 @@ function draw(root, s, send) {
       <fieldset class="field" data-when="zahl"><legend>Die richtige Zahl</legend>
         <div class="number-row"><input class="input" id="number" type="number" step="1" required autocomplete="off" aria-label="Zahl" placeholder="42" value="${q.number?.value}"><input class="input" id="unit" maxlength="20" autocomplete="off" aria-label="Einheit, zum Beispiel Kilometer" placeholder="Einheit, z. B. Kilometer" value="${q.number?.unit}"></div>
       </fieldset>
+      <p class="body-copy" data-when="stimmen">Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert Punkte.</p>
       <button class="btn btn--primary is-big">Speichern</button>
       <button type="button" class="btn is-big" data-back>Übersicht</button>
     </form></div>`);
@@ -88,15 +90,17 @@ function draw(root, s, send) {
   const mine = open;
   const key = slot(s, open);
   let image = open === PENALTIES ? null : (saved ?? s.tasks[open].question)?.image ?? null;
-  let kind = (saved ?? s.tasks[open]?.question)?.number ? 'zahl' : 'wahl';
+  const before = saved ?? s.tasks[open]?.question;
+  let kind = before?.poll ? 'stimmen' : before?.number ? 'zahl' : 'wahl';
   const read = () => (mine === PENALTIES
     ? { truth: $('#truth', form).value, dare: $('#dare', form).value }
-    : { title: $('#title', form).value, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null });
+    : { title: $('#title', form).value, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null, poll: kind === 'stimmen' });
   const remember = () => keep({ ...drafts(), [key]: read() });
   form.addEventListener('input', remember);
   // Ausgeblendete Felder sind gesperrt, sonst hielten sie das Speichern auf.
   const syncKind = () => {
     for (const el of form.querySelectorAll('[data-when]')) { el.hidden = el.dataset.when !== kind; el.disabled = el.hidden; }
+    if (mine !== PENALTIES) $('#title', form).placeholder = kind === 'stimmen' ? 'Wer von uns würde am ehesten …?' : '';
     for (const b of form.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   };
   syncKind();

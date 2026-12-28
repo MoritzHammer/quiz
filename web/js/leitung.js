@@ -7,7 +7,6 @@ import { duration, played, rulesList, sipsText } from './regeln.js';
 import { isLoud, setLoud } from './ton.js';
 
 const sips = [1, 2, 3, 4, 5].map((n) => [n, sipsText(n)]);
-const range = (n) => Array.from({ length: n }, (_, i) => [i + 1, String(i + 1)]);
 const attempt = async (work) => { try { await work(); return true; } catch (err) { toast(err.message, { kind: 'error' }); return false; } };
 
 export function openMenu(state) {
@@ -15,6 +14,7 @@ export function openMenu(state) {
   const items = [
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
     !state.paused && state.phase !== 'ende' && ['pause', 'Pause'],
+    state.phase === 'lobby' && ['categories', 'Kategorien aussuchen'],
     state.phase === 'lobby' && ['rules', 'Einstellungen'],
     ['sound', isLoud() ? 'Ton aus' : 'Ton an'],
     state.phase === 'lobby' && ['link', 'Link zum Mitspielen verschicken'],
@@ -33,6 +33,7 @@ export function openMenu(state) {
     pause: () => attempt(() => api.post('/api/spiel/pause', { on: true })),
     trial: () => attempt(() => api.post('/api/spiel/pause', { on: true, trial: true })),
     rules: () => openRules(state),
+    categories: () => attempt(async () => pickCategories(await selectable(state.categories), 'Speichern', (titles) => api.put('/api/spiel/kategorien', { categories: titles }))),
     sound: () => setLoud(!isLoud()),
     link: () => share(`${state.link}#${state.code}`, state.rules.early ? 'Schreib schon mal deine Fragen für unser Silvesterquiz.' : 'Spiel mit beim Silvesterquiz.'),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
@@ -82,6 +83,7 @@ const switches = [
   ['finale', 'Die letzte Frage zählt doppelt'],
   ['prizes', 'Preise vor der Siegerehrung'],
   ['estimates', 'Schätzfragen erlauben: Wer am weitesten daneben liegt, trinkt'],
+  ['polls', 'Abstimmungen erlauben: Wer die meisten Stimmen bekommt, trinkt und kassiert Punkte'],
   ['duels', 'Überraschung: Duell im Schnelltippen'],
   ['events', 'Überraschung: alle trinken, neue Regel oder doppelte Strafe'],
   ['partners', 'Trinkpartner: Zwei Ausgeloste trinken bis zur nächsten Kategorie zusammen'],
@@ -90,12 +92,41 @@ const switches = [
   ['midnight', 'Countdown an Silvester, drei Minuten vor Mitternacht'],
 ];
 
+/** Kategorien des offenen Spiels und Karten, die seitdem dazugekommen sind. Gelöschte Karten fallen weg, wenn sie niemand braucht. */
+async function selectable(current) {
+  const cards = (await api.get('/api/karten')).filter((c) => c.kind === 'kategorie');
+  const has = (all, { title }) => all.some((c) => c.title === title);
+  return [...current.filter((c) => c.chosen || c.written || has(cards, c)), ...cards.filter((c) => !has(current, c)).map((c) => ({ ...c, chosen: false }))];
+}
+
+/** Welche Kategorien drankommen. Ausgewählte stehen oben, der Rest ist eingeklappt. save(titel) speichert. */
+export function pickCategories(all, label, save) {
+  const row = (c) => html`<label class="checkbox-row"><input type="checkbox" value="${c.title}" ${c.chosen || c.written ? html`checked` : ''} ${c.written ? html`disabled` : ''}>
+    <span>${c.title}${c.written ? html` <span class="meta-label">${c.written === 1 ? '1 Frage' : `${c.written} Fragen`} schon geschrieben</span>` : ''}</span></label>`;
+  const [on, off] = [all.filter((c) => c.chosen || c.written), all.filter((c) => !c.chosen && !c.written)];
+  const modal = openModal({
+    title: 'Kategorien aussuchen', size: 'small',
+    body: html`<form class="stack"><p class="body-copy">Zu diesen Kategorien denken sich alle Fragen aus. Eigene legst du unter „Karten“ an.</p>
+      <div>${on.map(row)}</div>${off.length ? html`<details ${on.length ? '' : html`open`}><summary class="btn">Mehr Kategorien (${off.length})</summary><div>${off.map(row)}</div></details>` : ''}
+      <div class="form-actions"><button class="btn btn--primary" data-save></button></div></form>`,
+  });
+  const picked = () => [...modal.el.querySelectorAll('input:checked')].map((i) => i.value);
+  const button = $('[data-save]', modal.el);
+  const sync = () => { const n = picked().length; button.disabled = !n; button.textContent = n ? `${label} (${n})` : 'Keine ausgewählt'; };
+  sync();
+  $('form', modal.el).addEventListener('change', sync);
+  $('form', modal.el).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    if (await attempt(() => save(picked()))) modal.close(); else button.disabled = false;
+  });
+}
+
 function openRules(state) {
-  const { rules, max_rounds: max, players } = state;
+  const { rules, players } = state;
   const fields = [
     ['seconds', 'Timer je Frage', [10, 15, 20, 30, 45, 60].map((n) => [n, `${n} Sekunden`])],
-    ['rounds', 'Kategorien', range(max)],
-    ['per_player', 'Fragen, die jeder schreibt', range(5)],
+    ['per_player', 'Fragen, die jeder schreibt', [1, 2, 3, 4, 5].map((n) => [n, String(n)])],
     ['questions', 'Fragen, die gespielt werden', [[0, 'Alle'], ...[10, 15, 20, 30, 40, 60].map((n) => [n, `Höchstens ${n}, von jedem gleich viele`])]],
     ['losers', 'Wahrheit oder Pflicht je Frage', [[0, 'Niemand'], ...[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? '1 Person, die falsch lag' : `${n} Personen, die falsch lagen`]), [20, 'Alle, die falsch lagen']]],
     ['rest_sips', 'Alle anderen, die falsch lagen, trinken', [[0, 'Nichts'], ...sips]],
@@ -115,7 +146,7 @@ function openRules(state) {
   const el = (key) => $(`#rule-${key}`, modal.el);
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries([...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
+    const body = Object.fromEntries([['rounds', rules.rounds], ...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
     if (await attempt(() => api.put('/api/spiel/regeln', body))) modal.close();
   });
 }

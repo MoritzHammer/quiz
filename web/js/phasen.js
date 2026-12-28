@@ -49,8 +49,8 @@ export const phases = {
   frage: (s) => ({
     page: () => html`${crumb(s)}<div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="answered"></span></div>
-      ${s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
-    parts: { answered: html`${s.answered} von ${s.guessers} getippt` },
+      ${s.question.poll ? html`<p class="stage-lead" data-options hidden>Wählt am Handy jemanden aus der Runde.</p>` : s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
+    parts: { answered: html`${s.answered} von ${s.guessers} ${s.question.poll ? 'haben gewählt' : 'getippt'}` },
     next: 'Auflösen', quiet: true,
     after: (root) => {
       play('start');
@@ -58,6 +58,7 @@ export const phases = {
     },
   }),
   ergebnis: (s) => {
+    if (s.question.poll) return polled(s);
     if (s.question.estimate) return estimated(s);
     const { correct, options, title, author } = s.question;
     const winner = s.winner && (byId(s, s.winner.id) ?? { name: s.winner.name, avatar: 0 });
@@ -145,6 +146,22 @@ function votes(v) {
   if (!v) return html``;
   if (v.verdict !== null) return html`<strong>${v.verdict ? 'Die Gruppe sagt: geschafft!' : 'Die Gruppe sagt: nicht geschafft!'}</strong>`;
   return v.yes + v.no ? html`${v.yes} geschafft, ${v.no} nicht geschafft` : html`Geschafft? Urteilt am Handy.`;
+}
+
+/** Abstimmung: wer die meisten Stimmen hat. Getrunken wird im nächsten Schritt. */
+function polled(s) {
+  const { who, votes: most, points } = s.elected;
+  const names = who.map((id) => byId(s, id)?.name).filter(Boolean);
+  return {
+    page: () => middle(html`<p class="stage-text">${s.question.title}</p>
+      ${who.length === 1 ? html`<span class="stage-face">${picture(byId(s, who[0]))}</span>` : ''}
+      <h1 class="stage-huge">${names.length > 3 ? `${names.length} gleichauf` : names.join(' und ') || 'Niemand hat gewählt'}</h1>
+      ${names.length > 3 ? people(s, who) : ''}
+      ${names.length ? html`<p class="stage-lead">${most} von ${s.answered} Stimmen${names.length > 1 ? ' je Person' : ''}, +${points} Punkte</p>` : ''}
+      <p class="stage-text">Frage von ${s.question.author}</p>`),
+    after: () => play('solution'),
+    next: 'Weiter',
+  };
 }
 
 /** Schätzfrage: die Zahl und wer am nächsten dran war. */

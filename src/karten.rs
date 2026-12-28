@@ -35,17 +35,29 @@ struct Card {
     kind: String,
     title: String,
     hint: String,
+    /// Nur bei Kategorien: beim nächsten Spiel dabei.
+    chosen: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
 pub struct CardInput {
     kind: String,
-    title: String,
+    pub title: String,
     #[serde(default)]
-    hint: String,
+    pub hint: String,
+    #[serde(default = "yes")]
+    chosen: bool,
 }
 
 impl CardInput {
+    pub fn category(title: String, hint: String) -> AppResult<Self> {
+        Self { kind: "kategorie".into(), title, hint, chosen: true }.check()
+    }
+
     fn check(self) -> AppResult<Self> {
         let clean = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
         let kind = self.kind.trim().to_lowercase();
@@ -61,12 +73,12 @@ impl CardInput {
         if hint.chars().count() > 160 {
             return Err(AppError::bad("Der Hinweis hat höchstens 160 Zeichen."));
         }
-        Ok(Self { kind, title, hint })
+        Ok(Self { kind, title, hint, chosen: self.chosen })
     }
 }
 
-async fn insert(db: &mut SqliteConnection, user_id: i64, c: &CardInput) -> AppResult<()> {
-    sqlx::query("INSERT INTO cards (user_id, kind, title, hint) VALUES (?, ?, ?, ?)").bind(user_id).bind(&c.kind).bind(&c.title).bind(&c.hint).execute(db).await?;
+pub async fn insert(db: &mut SqliteConnection, user_id: i64, c: &CardInput) -> AppResult<()> {
+    sqlx::query("INSERT INTO cards (user_id, kind, title, hint, chosen) VALUES (?, ?, ?, ?, ?)").bind(user_id).bind(&c.kind).bind(&c.title).bind(&c.hint).bind(c.chosen).execute(db).await?;
     Ok(())
 }
 
@@ -83,25 +95,37 @@ async fn all(kit: &Kit, user: &CurrentUser) -> AppResult<Vec<Card>> {
         }
         tx.commit().await?;
     }
-    Ok(sqlx::query_as("SELECT id, kind, title, hint FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
+    Ok(sqlx::query_as("SELECT id, kind, title, hint, chosen FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
 }
 
-/// Kategorien und Vorrat an Strafen für ein neues Spiel. Ohne eigene kleine Aufgaben gelten die aus dem Startsatz.
-pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>, Vec<(Penalty, String)>)> {
-    let (mut categories, mut dares) = (Vec::new(), Vec::new());
+/// Kategorien, welche davon ausgewählt sind, und der Vorrat an Strafen für ein neues Spiel. Ohne eigene kleine Aufgaben gelten die aus dem Startsatz.
+pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>, Vec<String>, Vec<(Penalty, String)>)> {
+    let (mut categories, mut chosen, mut dares) = (Vec::new(), Vec::new(), Vec::new());
     for c in all(kit, user).await? {
         match c.kind.as_str() {
             "wahrheit" => dares.push((Penalty::Wahrheit, c.title)),
             "pflicht" => dares.push((Penalty::Pflicht, c.title)),
             "ersatz" => dares.push((Penalty::Ersatz, c.title)),
-            _ => categories.push(Category { title: c.title, hint: c.hint }),
+            _ => {
+                if c.chosen { chosen.push(c.title.clone()); }
+                categories.push(Category { title: c.title, hint: c.hint });
+            }
         }
     }
     if !dares.iter().any(|d| d.0 == Penalty::Ersatz) {
         let start = serde_json::from_str::<Vec<CardInput>>(START)?;
         dares.extend(start.into_iter().filter(|c| c.kind == "ersatz").map(|c| (Penalty::Ersatz, c.title)));
     }
-    Ok((categories, dares))
+    Ok((categories, chosen, dares))
+}
+
+/// Merkt sich die Auswahl für das nächste Spiel.
+pub async fn remember(kit: &Kit, user: &CurrentUser, chosen: &[String]) -> AppResult<()> {
+    sqlx::query("UPDATE cards SET chosen = title IN (SELECT value FROM json_each(?)) WHERE user_id = ? AND kind = 'kategorie' AND deleted_at IS NULL")
+        .bind(serde_json::to_string(chosen)?).bind(user.id)
+        .execute(&kit.db)
+        .await?;
+    Ok(())
 }
 
 async fn list(State(kit): State<Kit>, user: CurrentUser) -> AppResult<Json<Vec<Card>>> {
@@ -170,7 +194,7 @@ impl Importer for Import {
         Ok(table
             .rows
             .iter()
-            .map(|row| CardInput { kind: cell(row, Some(kind)), title: cell(row, Some(title)), hint: cell(row, hint) }.check().map_err(|e| e.to_string()))
+            .map(|row| CardInput { kind: cell(row, Some(kind)), title: cell(row, Some(title)), hint: cell(row, hint), chosen: true }.check().map_err(|e| e.to_string()))
             .collect())
     }
 
@@ -198,11 +222,12 @@ mod tests {
     use serde_json::json;
 
     #[tokio::test]
-    async fn startsatz_hat_zehn_kategorien_und_kommt_nur_einmal() {
+    async fn startsatz_ist_vollstaendig_und_kommt_nur_einmal() {
         let (_, app, ..) = crate::build(config("start")).await.unwrap();
         let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
         let count = |kind: &str| cards.as_array().unwrap().iter().filter(|c| c["kind"] == kind).count();
-        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht"), count("ersatz")), (10, 20, 20, 20));
+        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht"), count("ersatz")), (20, 20, 20, 20));
+        assert_eq!(cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie" && c["chosen"] == true).count(), 10);
         for c in cards.as_array().unwrap() {
             assert_eq!(call(&app, "alice", "DELETE", &format!("/api/karten/{}", c["id"]), None).await.0, 204);
         }
@@ -237,5 +262,35 @@ mod tests {
             assert_eq!(status, 400);
             assert!(body["message"].is_string());
         }
+    }
+
+    /// Stellt den Stand vor der Migration nach und lässt sie noch einmal laufen.
+    #[tokio::test]
+    async fn neue_kategorien_kommen_auch_in_ein_offenes_spiel() {
+        let (kit, app, ..) = crate::build(config("wuerze")).await.unwrap();
+        call(&app, "alice", "GET", "/api/karten", None).await;
+        sqlx::raw_sql(
+            "DELETE FROM cards WHERE kind = 'kategorie' AND chosen = 1;
+             UPDATE cards SET hint = 'Von mir geändert' WHERE title = 'Verborgene Talente';
+             ALTER TABLE cards DROP COLUMN chosen;",
+        )
+        .execute(&kit.db)
+        .await
+        .unwrap();
+        let old: Vec<(String, String)> = sqlx::query_as("SELECT title, hint FROM cards WHERE title IN ('Unser Jahr 2026', 'So fing alles an', 'Verborgene Talente') ORDER BY id").fetch_all(&kit.db).await.unwrap();
+        let categories: Vec<_> = old.iter().map(|(title, hint)| json!({ "title": title, "hint": hint })).collect();
+        let state = json!({ "phase": "lobby", "code": "ABCD", "next_id": 4294967295u32, "categories": categories, "players": [{ "tasks": [{ "category": 1, "question": { "title": "Schon da" } }, { "category": 0, "question": null }] }] });
+        sqlx::query("INSERT INTO games (user_id, state, updated_at) VALUES (1, ?, 5)").bind(state.to_string()).execute(&kit.db).await.unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0004_wuerze.sql")).execute(&kit.db).await.unwrap();
+
+        let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
+        let chosen: Vec<_> = cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie" && c["chosen"] == true).map(|c| c["title"].as_str().unwrap()).collect();
+        assert_eq!((chosen.len(), chosen[0]), (11, "Verborgene Talente"), "selbst geänderte Karten bleiben ausgewählt");
+        assert_eq!(cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie").count(), 20);
+        let after: String = sqlx::query_scalar("SELECT state FROM games").fetch_one(&kit.db).await.unwrap();
+        let after: serde_json::Value = serde_json::from_str(&after).unwrap();
+        let titles: Vec<_> = after["categories"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["Red Flags", "So fing alles an", "Verborgene Talente", "Unser Jahr 2026", "Dating-Desaster"], "zu „So fing alles an“ gibt es schon eine Frage");
+        assert_eq!((&after["players"], &after["next_id"]), (&state["players"], &state["next_id"]));
     }
 }

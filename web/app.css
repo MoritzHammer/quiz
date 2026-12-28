@@ -1,5 +1,6 @@
 /* Nur Eigenes dieser App, ausschließlich mit Tokens aus /kit/css/tokens.css. */
 .card-main { display: flex; flex-direction: column; gap: 2px; }
+.secret-link { overflow-wrap: anywhere; }
 
 /* Der große Bildschirm wird aus vier Metern gelesen. Dafür reichen die Größen des Kits nicht, siehe AGENTS.md. */
 :root {

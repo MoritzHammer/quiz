@@ -4,7 +4,7 @@ use bauhaus_kit::{AppError, AppResult};
 
 use super::{shuffle, Answer, Game, Phase, Player, AUTHOR, MAX_NUMBER, READING_MS};
 
-/// Eine Zahl zu tippen dauert länger als ein Druck.
+/// Eine Zahl zu tippen oder jemanden aus der Runde zu suchen, dauert länger als ein Druck.
 const TYPING_MS: i64 = 10_000;
 
 impl Game {
@@ -18,15 +18,18 @@ impl Game {
             return Err(AppError::Conflict("Noch nicht, erst lesen.".into()));
         }
         let q = &self.questions[self.index];
-        let ok = if q.number.is_some() { value.abs() <= MAX_NUMBER } else { (0..4).contains(&value) };
+        let ok = if q.poll { self.players.iter().any(|p| i64::from(p.id) == value) } else if q.number.is_some() { value.abs() <= MAX_NUMBER } else { (0..4).contains(&value) };
         if !ok {
             return Err(AppError::bad("Diese Antwort gibt es nicht."));
         }
-        let author = q.author;
-        let player = self.by_token_mut(token).ok_or(AppError::NotFound)?;
-        if player.id == author {
+        let (poll, id) = (q.poll, self.by_token(token).ok_or(AppError::NotFound)?.id);
+        if poll && value == i64::from(id) {
+            return Err(AppError::bad("Dich selbst kannst du nicht wählen."));
+        }
+        if self.sits_out(id) {
             return Err(AppError::Conflict("Das ist deine eigene Frage.".into()));
         }
+        let player = self.by_token_mut(token).ok_or(AppError::NotFound)?;
         if player.answer.is_some() {
             return Err(AppError::Conflict("Du hast schon geantwortet.".into()));
         }
@@ -39,16 +42,18 @@ impl Game {
         if self.duel_is_over(now) || self.bets_are_in(now) {
             return true;
         }
-        let Some(q) = self.question().filter(|_| self.phase == Phase::Frage && self.paused.is_none()) else { return false };
+        if self.phase != Phase::Frage || self.paused.is_some() {
+            return false;
+        }
         now >= self.ends_at
-            || (self.players.iter().any(|p| p.answer.is_some()) && self.players.iter().all(|p| p.id == q.author || p.online == 0 || p.answer.is_some()))
+            || (self.players.iter().any(|p| p.answer.is_some()) && self.players.iter().all(|p| self.sits_out(p.id) || p.online == 0 || p.answer.is_some()))
     }
 
     pub(super) fn open(&mut self, now: i64) {
         self.phase = Phase::Frage;
         self.opens_at = now + READING_MS;
         self.ends_at = self.opens_at + self.rules.seconds * 1000;
-        if self.question().is_some_and(|q| q.number.is_some()) {
+        if self.question().is_some_and(|q| q.number.is_some() || q.poll) {
             self.ends_at += TYPING_MS;
         }
         self.victims.clear();
@@ -72,6 +77,9 @@ impl Game {
             return self.close_duel();
         }
         self.phase = Phase::Ergebnis;
+        if self.question().is_some_and(|q| q.poll) {
+            return self.close_poll();
+        }
         if let Some(solution) = self.question().and_then(|q| q.number.as_ref()).map(|n| n.value) {
             return self.close_estimate(solution);
         }

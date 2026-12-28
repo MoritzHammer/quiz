@@ -4,8 +4,10 @@
 //! kommt das Ergebnis und einer nach dem anderen seine Strafe, nach jeder Kategorie die Rangliste. Nach der letzten Frage
 //! gibt es erst die Preise, dann die Siegerehrung.
 
+mod abstimmung;
 mod frage;
 mod gemeinsam;
+mod kategorien;
 mod pause;
 mod preise;
 mod schreiben;
@@ -30,6 +32,8 @@ const READING_MS: i64 = 3_000;
 pub const COURAGE: u32 = 200;
 /// Punkte für eine gute Frage: Mindestens einer wusste es, mindestens einer nicht.
 pub const AUTHOR: u32 = 500;
+/// Punkte für alle, die eine Abstimmung gewinnen. Dafür trinken sie auch.
+pub const ELECTED: u32 = 500;
 /// Größte Zahl bei Schätzfragen, auch als Antwort.
 const MAX_NUMBER: i64 = 1_000_000_000_000;
 /// Nach so vielen Kategorien erinnert das Spiel an ein Glas Wasser.
@@ -83,7 +87,7 @@ pub enum Penalty {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
-    /// So viele Kategorien werden gespielt.
+    /// So viele Kategorien werden gespielt, die ersten der Liste. Siehe `choose_categories`.
     pub rounds: usize,
     /// So viele Fragen denkt sich jeder aus, jede in einer anderen Kategorie.
     pub per_player: usize,
@@ -109,6 +113,8 @@ pub struct Rules {
     pub early: bool,
     /// Statt vier Antworten darf man auch nach einer Zahl fragen.
     pub estimates: bool,
+    /// Abstimmungen: Alle wählen jemanden aus der Runde, wer die meisten Stimmen hat, trinkt und bekommt Punkte.
+    pub polls: bool,
     /// Im Schnitt alle so viele Fragen eine Überraschung, 0 heißt nie. Welche, sagen `duels` und `events`.
     pub surprises: u32,
     pub duels: bool,
@@ -127,7 +133,7 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, surprises: 5, duels: true, events: true, partners: true, bets: 1, reactions: true, teams: 0, proofs: false }
+        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, polls: true, surprises: 5, duels: true, events: true, partners: true, bets: 1, reactions: true, teams: 0, proofs: false }
     }
 }
 
@@ -158,6 +164,12 @@ pub struct Question {
     /// Schätzfrage: Dann gibt es keine Antworten zur Auswahl, sondern diese Zahl.
     #[serde(default)]
     pub number: Option<Number>,
+    /// Abstimmung über die Runde, ohne Richtig und Falsch.
+    #[serde(default)]
+    pub poll: bool,
+    /// Wen die Abstimmung getroffen hat, für den Rückblick.
+    #[serde(default)]
+    pub elected: Vec<String>,
     /// So viele konnten antworten, und so viele davon lagen falsch.
     #[serde(default)]
     pub asked: u32,
@@ -181,6 +193,8 @@ pub struct Draft {
     pub image: Option<String>,
     #[serde(default)]
     pub number: Option<Number>,
+    #[serde(default)]
+    pub poll: bool,
 }
 
 /// Lösung einer Schätzfrage, zum Beispiel 42 und „Kilometer“.
@@ -207,7 +221,7 @@ pub struct Choice {
     pub text: String,
 }
 
-/// `value` ist die Nummer der Antwort, bei einer Schätzfrage die geschätzte Zahl.
+/// `value` ist die Nummer der Antwort, bei einer Schätzfrage die geschätzte Zahl, bei einer Abstimmung die gewählte Person.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Answer {
     pub value: i64,

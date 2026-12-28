@@ -17,7 +17,7 @@ use super::{logik::Game, Spiele};
 
 const BEST: usize = 8;
 
-/// Fragen, bei denen die Runde am gespaltensten war, zuerst. Schätzfragen haben kein Richtig und Falsch und stehen hinten.
+/// Fragen, bei denen die Runde am gespaltensten war, zuerst, Abstimmungen gleich danach. Schätzfragen haben kein Richtig und Falsch und stehen hinten.
 pub fn build(g: &Game) -> Value {
     let person = |id: u32| g.player(id).map(|p| json!({ "name": p.name, "avatar": p.avatar, "image": p.image }));
     let mut players: Vec<_> = g.players.iter().map(|p| (g.rank(p), p)).collect();
@@ -25,13 +25,14 @@ pub fn build(g: &Game) -> Value {
     let players: Vec<Value> = players.iter().map(|(rank, p)| json!({ "rank": rank, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score })).collect();
     let prizes: Vec<Value> = g.prizes().into_iter().map(|p| json!({ "title": p.title, "text": p.text, "who": p.who.iter().filter_map(|id| person(*id)).collect::<Vec<_>>() })).collect();
     let mut questions: Vec<_> = g.questions.iter().collect();
-    questions.sort_by_key(|q| if q.asked == 0 { 1000 } else { (i64::from(q.wrong) * 1000 / i64::from(q.asked) - 500).abs() });
+    questions.sort_by_key(|q| if !q.elected.is_empty() { 200 } else if q.asked == 0 { 1000 } else { (i64::from(q.wrong) * 1000 / i64::from(q.asked) - 500).abs() });
     let questions: Vec<Value> = questions
         .into_iter()
         .take(BEST)
         .map(|q| {
             let answer = match &q.number {
                 Some(n) => json!({ "number": n.value, "unit": n.unit }),
+                None if q.poll => json!({ "text": if q.elected.is_empty() { "Niemand".into() } else { q.elected.join(" und ") } }),
                 None => json!({ "text": q.options.get(q.correct) }),
             };
             json!({ "title": q.title, "image": q.image, "author": q.author_name, "answer": answer, "asked": q.asked, "right": q.asked - q.wrong })

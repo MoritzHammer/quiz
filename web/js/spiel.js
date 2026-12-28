@@ -4,7 +4,7 @@ import { $, html, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake } from '/mit/live.js';
-import { openMenu, recapList, share } from './leitung.js';
+import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
 import { flyer } from '/mit/reaktion.js';
@@ -17,11 +17,15 @@ async function hasGame({ root, signal }, onStart) {
   if (game) return true;
   render(root, html`<div class="state-box start"><h1 class="section-title">Neues Spiel</h1>
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
-    <button type="button" class="btn btn--primary" data-open>Spiel eröffnen</button></div><div data-recaps></div>`);
+    <button type="button" class="btn btn--primary" data-open>Kategorien aussuchen</button></div><div data-recaps></div>`);
   recapList($('[data-recaps]', root), signal);
   $('[data-open]', root).addEventListener('click', async (e) => {
     e.target.disabled = true;
-    try { await api.post('/api/spiel', { midnight: newYear() }); onStart(); } catch (err) { e.target.disabled = false; toast(err.message, { kind: 'error' }); }
+    try {
+      const all = (await api.get('/api/karten', { signal })).filter((c) => c.kind === 'kategorie');
+      if (!all.length) throw new Error('Es gibt keine Kategorien. Leg unter Karten mindestens eine an.');
+      pickCategories(all, 'Spiel eröffnen', async (categories) => { await api.post('/api/spiel', { midnight: newYear(), categories }); onStart(); });
+    } catch (err) { if (err.name !== 'AbortError') toast(err.message, { kind: 'error' }); } finally { e.target.disabled = false; }
   });
   return false;
 }

@@ -40,7 +40,15 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await page.goto('/');
   const setup = page.getByRole('dialog');
   await setup.getByRole('button', { name: 'Fertig', exact: true }).click();
-  await page.getByRole('button', { name: 'Spiel eröffnen' }).click();
+  await page.getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker.getByRole('button', { name: 'Spiel eröffnen (10)' })).toBeEnabled();
+  expect(await designProblems(page)).toEqual([]);
+  // Nur eine der alten Kategorien, alle neuen abgewählt.
+  await picker.getByText(/^Mehr Kategorien/).click();
+  await picker.getByLabel('Jugendsünden').check();
+  for (const value of await picker.locator('input:checked').evaluateAll((all) => all.map((i) => i.value))) if (value !== 'Jugendsünden') await picker.getByLabel(value, { exact: true }).uncheck();
+  await picker.getByRole('button', { name: 'Spiel eröffnen (1)' }).click();
   const code = await page.locator('.stage-code').innerText();
   expect(code).toMatch(/^[A-HJ-NP-Z]{4}$/);
   await expect(page.getByRole('img', { name: 'QR-Code' })).toHaveJSProperty('complete', true);
@@ -53,7 +61,6 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await menu('Einstellungen');
   await expect(page.getByLabel('Timer je Frage')).toHaveValue('15');
   await page.getByLabel('Timer je Frage').selectOption('10');
-  await page.getByLabel('Kategorien').selectOption('1');
   await page.getByLabel('Fragen, die jeder schreibt').selectOption('1');
   await expect(page.getByLabel(/^Joker/)).toBeChecked();
   await page.getByLabel('Überraschungen zwischendurch').selectOption('0');
@@ -98,7 +105,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await expect(phones[0].getByRole('heading', { name: 'Kurz zuhören' })).toBeVisible();
   await expect(page.locator('.rule:visible')).toContainText('Denkt euch was aus');
   await check(page, 'Erklärung');
-  for (const title of ['Tippt am Handy', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Trinkpartner und Wetten', 'Rechnet mit allem']) {
+  for (const title of ['Tippt am Handy', 'Manchmal wird abgestimmt', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Trinkpartner und Wetten', 'Rechnet mit allem']) {
     await page.getByRole('button', { name: 'Weiter' }).click();
     await expect(page.locator('.rule:visible')).toHaveCount(1);
     await expect(page.locator('.rule:visible')).toContainText(title);
@@ -230,7 +237,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
 
   await menu('Spiel beenden');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Spiel beenden' }).click();
-  await expect(page.getByRole('button', { name: 'Spiel eröffnen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kategorien aussuchen' })).toBeVisible();
   await expect(phones[2].getByRole('heading', { name: 'Mitspielen' })).toBeVisible();
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
@@ -238,7 +245,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
 
 test('Karte anlegen, finden, löschen und zurückholen', async ({ page }) => {
   await page.goto('/#/karten');
-  await expect(page.locator('.list-row')).toHaveCount(10);
+  await expect(page.locator('.list-row')).toHaveCount(20);
   await page.getByRole('button', { name: 'Pflicht' }).click();
   await expect(page.locator('.list-row')).toHaveCount(20);
   await page.getByRole('button', { name: '+ Karte' }).click();
@@ -324,6 +331,14 @@ test('Fragen schon vor dem Abend schreiben, am Abend mit demselben Handy weiter'
   await writeAll(phone, 'Dora', 1);
   await expect(phone.getByText('Am Abend öffnest du einfach denselben Link')).toBeVisible();
   await expect(page.getByText('1 dabei, 1 mit dem Schreiben fertig')).toBeVisible();
+  // Eine Kategorie mit Fragen bleibt dabei, auch wenn man die Auswahl ändert.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker.getByLabel(/1 Frage schon geschrieben$/)).toBeDisabled();
+  await picker.locator('input:checked:enabled').first().uncheck();
+  await picker.getByRole('button', { name: 'Speichern (2)' }).click();
+  await expect(picker).toHaveCount(0);
   await phone.goto(`/mit#${code}`);
   await expect(phone.getByRole('heading', { name: 'Alles fertig' })).toBeVisible();
   // Ton lässt sich abschalten und bleibt aus.
@@ -371,7 +386,7 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
     await phones[0].waitForTimeout(200);
   }
   for (const [i, phone] of phones.entries()) {
-    await phone.getByRole('button', { name: 'Zahl schätzen' }).click();
+    await phone.getByRole('button', { name: 'Zahl', exact: true }).click();
     await phone.getByLabel('Deine Frage').fill(`${names[i]} fragt: Wie weit bin ich gewandert?`);
     await phone.getByLabel('Zahl', { exact: true }).fill('1200');
     await phone.getByLabel(/^Einheit/).fill('Kilometer');
@@ -441,6 +456,97 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
   await expect(phones[1].getByRole('heading', { name: 'Kein Rückblick' })).toBeVisible();
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
+});
+
+test('Abstimmung: Wer die meisten Stimmen hat, trinkt und bekommt Punkte', async ({ page, browser, baseURL }) => {
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, surprises: 0, prizes: false, partners: false, bets: 0, early: true } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const names = ['Anna', 'Ben', 'Cem'];
+  const phones = [];
+  for (const name of names) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+  }
+  const check = async (p, where) => {
+    await p.mouse.move(0, 0);
+    await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    expect({ [where]: await designProblems(p) }).toEqual({ [where]: [] });
+  };
+  const next = (name = 'Weiter') => page.getByRole('button', { name, exact: true }).click();
+  // Nur Anna schreibt eine Frage. Beim Neuladen bleibt der Entwurf eine Abstimmung.
+  const [anna, ben, cem] = phones;
+  await anna.getByRole('button', { name: 'Abstimmung' }).click();
+  await anna.getByLabel('Deine Frage').fill('Wer schläft heute als Erstes ein?');
+  await anna.reload();
+  await expect(anna.getByRole('button', { name: 'Abstimmung' })).toHaveAttribute('aria-pressed', 'true');
+  await check(anna, 'Abstimmung schreiben');
+  await anna.getByRole('button', { name: 'Speichern' }).click();
+  await expect(anna.getByLabel(/^Wahrheit:/)).toBeVisible();
+  for (let i = 0; i < 25 && await page.locator('.stage-question').count() === 0; i++) {
+    await page.locator('[data-next]').click();
+    const ask = page.getByRole('button', { name: 'Trotzdem starten' });
+    if (await ask.waitFor({ timeout: 300 }).then(() => true, () => false)) await ask.click();
+  }
+  await expect(anna.getByRole('button', { name: 'Anna' })).toHaveCount(0);
+  await expect(anna.getByRole('button', { name: 'Ben' })).toBeEnabled({ timeout: 6000 });
+  await check(page, 'Abstimmung'); await check(anna, 'Wählen');
+  // Auch wer die Frage geschrieben hat, stimmt mit ab.
+  await anna.getByRole('button', { name: 'Ben' }).click();
+  await cem.getByRole('button', { name: 'Ben' }).click();
+  await ben.getByRole('button', { name: 'Anna' }).click();
+  await expect(page.getByRole('heading', { name: 'Ben', exact: true })).toBeVisible();
+  await expect(page.getByText('2 von 3 Stimmen, +500 Punkte')).toBeVisible();
+  await expect(ben.getByRole('heading', { name: 'Du wurdest gewählt' })).toBeVisible();
+  await expect(cem.getByRole('heading', { name: 'Ben' })).toBeVisible();
+  await check(page, 'Gewählt'); await check(ben, 'Gewählt am Handy'); await check(cem, 'Nicht gewählt');
+  await next();
+  await expect(ben.getByRole('heading', { name: 'Kleine Aufgabe' })).toBeVisible();
+  await expect(cem.getByRole('heading', { name: 'Du bist fein raus' })).toBeVisible();
+  await page.request.delete('/api/spiel');
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+});
+
+test('Kategorien über den geheimen Link bearbeiten, bis er abgeschaltet ist', async ({ page, browser }) => {
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  const open = () => page.getByRole('button', { name: 'Geheimer Link' }).click();
+  await open();
+  await page.getByRole('button', { name: 'Einschalten' }).click();
+  const link = await page.getByRole('dialog').getByRole('link').getAttribute('href');
+  expect(await designProblems(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  const context = await browser.newContext(PHONE);
+  const guest = await context.newPage();
+  await guest.goto(link);
+  await guest.getByRole('button', { name: 'Neue Kategorie' }).click();
+  await guest.getByLabel('Name').fill('Vom Link');
+  await guest.getByRole('button', { name: 'Speichern' }).click();
+  await guest.getByRole('button', { name: 'Vom Link' }).click();
+  await guest.getByLabel(/^Hinweis/).fill(TRICKY);
+  await guest.getByRole('button', { name: 'Speichern' }).click();
+  await expect(guest.getByText(TRICKY)).toBeVisible();
+  expect(await designProblems(guest)).toEqual([]);
+  await page.reload();
+  await expect(page.locator('.list-row', { hasText: 'Vom Link' })).toContainText(TRICKY);
+  await open();
+  await page.getByRole('button', { name: 'Abschalten' }).click();
+  await expect(page.getByText('Der Link ist abgeschaltet.')).toBeVisible();
+  await guest.reload();
+  await expect(guest.getByRole('heading', { name: 'Kein Zugang' })).toBeVisible();
+  // Aufräumen, damit die anderen Tests den Startsatz vorfinden.
+  const cards = await (await page.request.get('/api/karten')).json();
+  await page.request.delete(`/api/karten/${cards.find((c) => c.title === 'Vom Link').id}`);
+  await context.close();
 });
 
 test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL }) => {

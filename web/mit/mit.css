@@ -30,6 +30,10 @@
 .verdict--calm { background: var(--surface); }
 .dare-text { font-family: var(--font-serif); font-size: var(--title-md); line-height: 1.15; overflow-wrap: anywhere; }
 
+.ballot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); --face: 28px; }
+.ballot .btn { justify-content: flex-start; min-height: 56px; text-align: left; white-space: normal; }
+.ballot .btn.is-mine:disabled { opacity: 1; outline: 3px solid var(--ink); outline-offset: 2px; }
+
 .votes .option { justify-content: center; }
 .votes .option[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
 .seats { display: flex; flex-wrap: wrap; gap: var(--space-2); --face: 28px; }
@@ -47,6 +51,8 @@
 .recap-rank { width: 1.8em; }
 .recap .is-first { padding-inline: var(--space-3); background: var(--yellow); color: var(--on-yellow); }
 .recap-item { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-4); border-bottom: 1px solid var(--line); }
+
+.idea { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; text-align: left; }
 
 .mate-line { padding-block: var(--space-2); background: var(--surface); font-size: var(--text-sm); }
 .stakes { display: grid; gap: var(--space-3); }

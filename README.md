@@ -15,9 +15,11 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Ohne Alkohol:** Beim Beitritt wählbar, statt zu trinken gibt es eine kleine Aufgabe.
 - **Pause und Mitternacht:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende.
 - **Fotofragen:** Zu jeder Frage passt ein Foto vom Handy.
+- **Geheimer Link:** Unter „Karten, Kategorien“ einschalten und verschicken. Damit bearbeiten andere deine Kategorien ohne Anmeldung, löschen können sie nichts. Abschalten geht jederzeit.
 - **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert.
 - **Schätzfragen:** Statt vier Antworten ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
 - **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
+- **Abstimmungen:** „Wer von uns würde am ehesten …?“ Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert 500 Punkte.
 - **Trinkpartner:** Je Kategorie werden zwei ausgelost. Trinkt einer, trinkt der andere mit.
 - **Wetten:** Vor der letzten Frage jeder Kategorie, auf Wunsch vor jeder, setzt man Punkte darauf, dass man richtig liegt.
 - **Emojis:** Vom Handy geschickt, steigen sie am Rand des großen Bildschirms auf.
@@ -27,7 +29,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Ton:** Der große Bildschirm tickt, trommelt und jubelt, abschaltbar im Menü.
 - **Akku leer:** Mit einem anderen Handy den QR-Code scannen und auf den eigenen Namen tippen. Die Punkte bleiben.
 
-Fast alles davon lässt sich vor dem Start unter „Menü, Einstellungen“ ändern oder abschalten, dazu Timer, Zahl der Kategorien und Fragen, wie viele eine Strafe bekommen und wie viel getrunken wird. Kategorien, Strafen und kleine Aufgaben stehen unter „Karten“. Mit der Taste W geht es weiter. Dieselbe Seite am eigenen Handy geöffnet ist eine Fernbedienung.
+Fast alles davon lässt sich vor dem Start unter „Menü, Einstellungen“ ändern oder abschalten, dazu Timer, Zahl der Fragen, wie viele eine Strafe bekommen und wie viel getrunken wird. Welche Kategorien drankommen, suchst du beim Eröffnen aus. Bis zum Start lässt sich das unter „Menü, Kategorien aussuchen“ ändern, schon geschriebene Fragen bleiben. Kategorien, Strafen und kleine Aufgaben stehen unter „Karten“. Mit der Taste W geht es weiter. Dieselbe Seite am eigenen Handy geöffnet ist eine Fernbedienung.
 
 ## Ausprobieren
 

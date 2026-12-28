@@ -23,11 +23,11 @@ export const groupViews = (root) => ({
     after: (fresh) => { if (fresh && s.mate) haptic('press'); },
   }),
   wette: (s) => {
-    const { mine, stake, stakes, estimate } = s.bet;
+    const { mine, stake, stakes, estimate, poll } = s.bet;
     if (mine) return { page: () => waiting('Keine Wette für dich', 'Gleich kommt deine eigene Frage.') };
     return {
       page: () => html`<div class="stack"><div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>
-        <h1 class="section-title">Schaffst du die nächste Frage?</h1><p class="body-copy">${estimate ? 'Es ist eine Schätzfrage. Du gewinnst, wenn du zur besseren Hälfte gehörst.' : 'Richtig heißt: Dein Einsatz kommt obendrauf. Falsch heißt: Er ist weg.'}</p>
+        <h1 class="section-title">${poll ? 'Weißt du, wen alle wählen?' : 'Schaffst du die nächste Frage?'}</h1><p class="body-copy">${poll ? 'Gleich wird abgestimmt. Du gewinnst, wenn du für die Person mit den meisten Stimmen bist.' : estimate ? 'Es ist eine Schätzfrage. Du gewinnst, wenn du zur besseren Hälfte gehörst.' : 'Richtig heißt: Dein Einsatz kommt obendrauf. Falsch heißt: Er ist weg.'}</p>
         <div class="stakes" data-part="stakes"></div></div>`,
       parts: {
         stakes: stake === null ? html`${stakes.map((n) => html`<button type="button" class="btn is-big" data-stake="${n}" ${n > s.me.score ? html`disabled` : ''}>${n ? `${n} Punkte` : 'Lieber nicht'}</button>`)}` : html`<p class="panel-title">${stake ? `Du setzt ${stake} Punkte` : 'Du wettest nicht'}</p>`,

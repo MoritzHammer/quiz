@@ -3,11 +3,12 @@ import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { haptic } from '/kit/js/touch.js';
 import { openModal, toast } from '/kit/js/ui.js';
+import { share } from './leitung.js';
 
 export const KINDS = { kategorie: 'Kategorie', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol' };
 const PLURAL = { kategorie: 'Kategorien', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol' };
 const INFO = {
-  kategorie: 'Jeder denkt sich Fragen zu zufälligen Kategorien aus. Der Hinweis steht dabei am Handy.',
+  kategorie: 'Jeder denkt sich Fragen zu zufälligen Kategorien aus. Welche drankommen, suchst du beim Eröffnen aus.',
   wahrheit: 'Vorrat, falls die Fragen der Mitspieler ausgehen.',
   pflicht: 'Vorrat, falls die Aufgaben der Mitspieler ausgehen.',
   ersatz: 'Kleine Aufgaben für alle, die ohne Alkohol spielen. Sie machen das, statt zu trinken.',
@@ -23,12 +24,14 @@ export async function cardsView({ root, query, signal }) {
       <div class="page-head"><h1 class="section-title">Karten</h1>
         <div class="seg-group" role="group" aria-label="Art">${Object.entries(PLURAL).map(([key, label]) => html`<button type="button" data-kind="${key}" aria-pressed="${key === kind}">${label}</button>`)}</div></div>
       <div class="stack"><p class="body-copy">${INFO[kind]}</p>
+      ${kind === 'kategorie' ? html`<div class="row"><button type="button" class="btn" data-share>Geheimer Link</button></div>` : ''}
       ${mine.length ? html`<ul class="list">${mine.map((c) => html`<li><button type="button" class="list-row" data-id="${c.id}" title="Karte bearbeiten">
         <span class="grow card-main"><span class="list-row-title">${c.title}</span>${c.hint ? html`<span class="meta-label">${c.hint}</span>` : ''}</span></button></li>`)}</ul>`
     : html`<div class="state-box"><h2 class="panel-title">Keine Karten</h2><p class="body-copy">Mit „+ Karte“ legst du eine an.</p></div>`}</div>`);
   };
   root.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
+    if (btn?.matches('[data-share]')) openLink();
     if (btn?.dataset.kind) location.hash = `#/karten?art=${btn.dataset.kind}`;
     if (btn?.dataset.id) openCard({ card: cards.find((c) => c.id === Number(btn.dataset.id)), onSaved: load });
   });
@@ -37,6 +40,31 @@ export async function cardsView({ root, query, signal }) {
     history.replaceState(history.state, '', `#/karten?art=${kind}`);
     $(`[data-id="${Number(query.get('karte'))}"]`, root)?.click();
   }
+}
+
+/** Geheimer Link: Andere bearbeiten die Kategorien ohne Anmeldung, bis man ihn abschaltet. */
+async function openLink(known) {
+  const work = async (run) => { try { return await run(); } catch (err) { toast(err.message, { kind: 'error' }); return null; } };
+  const found = known ?? await work(() => api.get('/api/kategorien-link'));
+  if (!found) return;
+  const { url } = found;
+  const modal = openModal({
+    title: 'Geheimer Link', size: 'small',
+    body: html`<div class="stack"><p class="body-copy">${url ? 'Der Link ist an.' : 'Der Link ist aus.'} Wer ihn hat, sieht, ergänzt und ändert deine Kategorien ohne Anmeldung. Löschen und alles andere kannst nur du.</p>
+      ${url ? html`<p class="body-copy secret-link"><a href="${url}">${url}</a></p>` : ''}
+      <div class="form-actions">${url ? html`<button type="button" class="btn btn--danger" data-off>Abschalten</button><button type="button" class="btn btn--primary" data-send>Verschicken</button>` : html`<button type="button" class="btn btn--primary" data-on>Einschalten</button>`}</div></div>`,
+  });
+  modal.el.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-on], [data-off], [data-send]');
+    if (!btn) return;
+    if (btn.matches('[data-send]')) { await share(url, 'Hilf mir bei den Kategorien für unser Silvesterquiz.'); return; }
+    btn.disabled = true;
+    const on = btn.matches('[data-on]');
+    const next = await work(async () => (on ? api.post('/api/kategorien-link') : (await api.del('/api/kategorien-link'), { url: null })));
+    if (!next) { btn.disabled = false; return; }
+    modal.close();
+    if (on) openLink(next); else toast('Der Link ist abgeschaltet.');
+  });
 }
 
 export function openCard({ card = null, onSaved }) {

@@ -38,7 +38,7 @@ export const groupPhases = {
     next: 'Prost',
   }),
   wette: (s) => ({
-    page: () => middle(html`<h1 class="stage-huge">Wetten?</h1><p class="stage-lead">${s.bets.estimate ? 'Gleich kommt eine Schätzfrage. Wer zur besseren Hälfte gehört, gewinnt.' : 'Schafft ihr die nächste Frage? Setzt eure Punkte am Handy.'}</p>
+    page: () => middle(html`<h1 class="stage-huge">Wetten?</h1><p class="stage-lead">${s.bets.poll ? 'Gleich wird abgestimmt. Wer für die Person mit den meisten Stimmen ist, gewinnt.' : s.bets.estimate ? 'Gleich kommt eine Schätzfrage. Wer zur besseren Hälfte gehört, gewinnt.' : 'Schafft ihr die nächste Frage? Setzt eure Punkte am Handy.'}</p>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="in"></span></div>`),
     parts: { in: html`${s.bets.in} von ${s.bets.of} dabei` },
     after: (root) => { play('drum'); countdown($('[data-timer]', root), s, undefined, () => play('tick')); },

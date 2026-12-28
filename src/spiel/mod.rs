@@ -1,6 +1,7 @@
 //! Laufende Spiele im Arbeitsspeicher. Ein Takt schließt Fragen und schreibt Geändertes in die Datenbank, damit ein
 //! Neustart mitten in der Party nichts kostet.
 
+pub mod freigabe;
 pub mod gast;
 pub mod host;
 pub mod logik;

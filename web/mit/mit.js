@@ -8,6 +8,7 @@ import { avatar, AVATARS, chip, picture, shape, teamName } from './avatar.js';
 import { duelView } from './duell.js';
 import { shrink } from './foto.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
+import { ballot, pollResult } from './abstimmung.js';
 import { reactionBar } from './reaktion.js';
 import { betResult, groupViews, proofButton, sendProof } from './runde.js';
 import { forgetDrafts, writingView } from './schreiben.js';
@@ -178,7 +179,7 @@ const views = {
           ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}<h1 class="serif-heading">${s.question.title}</h1>
           <div class="answers" data-part="answers"></div>
         </div>`),
-    parts: s.question.mine ? {} : { answers: s.question.estimate ? guess(s) : html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
+    parts: s.question.mine ? {} : { answers: s.question.poll ? ballot(s) : s.question.estimate ? guess(s) : html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
     after: (fresh) => {
       if (s.question.mine) return;
       const unlock = () => { for (const b of root.querySelectorAll('[data-answer], [data-guess] :is(input, button)')) b.disabled = s.me.answer !== null; };
@@ -188,6 +189,7 @@ const views = {
   }),
   ergebnis: (s) => ({
     page: () => {
+      if (s.question.poll) return pollResult(s);
       const { number, mine: own } = s.question;
       if (number && !own) {
         return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? 'Am nächsten dran' : s.me.answer === null ? 'Nicht geschätzt' : `${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}</div>

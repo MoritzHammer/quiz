@@ -48,6 +48,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/erledigt", post(done))
         .route("/mit/api/wette", post(bet))
         .route("/mit/api/reaktion", post(react))
+        .merge(super::freigabe::guest_routes())
         .layer(DefaultBodyLimit::max(4096))
         // Das Handy verkleinert das Foto vor dem Senden.
         .merge(Router::new().route("/mit/api/bild", post(upload)).route("/mit/api/foto", post(photo)).route("/mit/api/beweis/{step}", post(prove)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
@@ -375,6 +376,7 @@ fn view(g: &Game, p: &Player) -> Value {
     }
     if g.is_writing() {
         out["estimates"] = json!(g.rules.estimates);
+        out["polls"] = json!(g.rules.polls);
         out["early"] = json!(g.phase == Phase::Lobby);
         out["tasks"] = p.tasks.iter().map(|t| {
             let c = &g.categories[t.category];
@@ -392,17 +394,20 @@ fn view(g: &Game, p: &Player) -> Value {
     }
     let Some(q) = g.question() else { return out };
     out["category"] = json!(g.categories[q.category].title);
-    let mine = q.author == p.id;
+    let mine = g.sits_out(p.id);
     match g.phase {
         Phase::Wette => {
-            out["bet"] = json!({ "mine": mine, "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some() });
+            out["bet"] = json!({ "mine": mine, "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some(), "poll": q.poll });
         }
         Phase::Frage => {
-            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine });
+            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
+            if q.poll {
+                out["people"] = g.players.iter().filter(|o| o.id != p.id).map(|o| json!({ "id": o.id, "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
+            }
         }
         Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {
-            out["question"] = json!({ "title": q.title, "solution": q.options.get(q.correct), "number": q.number, "mine": mine });
+            out["question"] = json!({ "title": q.title, "solution": q.options.get(q.correct), "number": q.number, "poll": q.poll, "elected": q.elected, "mine": mine });
             out["me"]["right"] = json!(p.right);
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             out["me"]["gained"] = json!(p.gained);

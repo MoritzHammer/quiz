@@ -23,8 +23,7 @@ impl Game {
             EVERY_CATEGORY => self.ends_category(),
             _ => false,
         };
-        let author = self.question().map(|q| q.author);
-        if !due || self.players.iter().all(|p| Some(p.id) == author || p.score < STAKES[1]) {
+        if !due || self.players.iter().all(|p| self.sits_out(p.id) || p.score < STAKES[1]) {
             return self.open(now);
         }
         self.phase = Phase::Wette;
@@ -37,11 +36,11 @@ impl Game {
         if self.phase != Phase::Wette || self.step != step || now >= self.ends_at {
             return Err(AppError::Conflict("Zu spät, die Wetten sind zu.".into()));
         }
-        let author = self.question().map(|q| q.author);
-        let player = self.by_token_mut(token).ok_or(AppError::NotFound)?;
-        if Some(player.id) == author {
+        let id = self.by_token(token).ok_or(AppError::NotFound)?.id;
+        if self.sits_out(id) {
             return Err(AppError::Conflict("Gleich kommt deine eigene Frage.".into()));
         }
+        let player = self.player_mut(id).ok_or(AppError::NotFound)?;
         if !STAKES.contains(&stake) || stake > player.score {
             return Err(AppError::bad("So viel kannst du nicht setzen."));
         }
@@ -54,11 +53,10 @@ impl Game {
 
     /// Zeit um, oder alle Verbundenen haben gesetzt.
     pub(super) fn bets_are_in(&self, now: i64) -> bool {
-        let author = self.question().map(|q| q.author);
         self.phase == Phase::Wette
             && self.paused.is_none()
             && (now >= self.ends_at
-                || (self.players.iter().any(|p| p.bet.is_some()) && self.players.iter().all(|p| Some(p.id) == author || p.online == 0 || p.bet.is_some())))
+                || (self.players.iter().any(|p| p.bet.is_some()) && self.players.iter().all(|p| self.sits_out(p.id) || p.online == 0 || p.bet.is_some())))
     }
 
     /// Zahlt nach der Auswertung aus. `won` sagt, wer es geschafft hat.

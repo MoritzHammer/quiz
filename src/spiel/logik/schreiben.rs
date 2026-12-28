@@ -38,12 +38,19 @@ impl Game {
     }
 
     pub fn write_question(&mut self, token: &str, slot: usize, draft: Draft) -> AppResult<()> {
-        let estimates = self.rules.estimates;
+        let (estimates, polls) = (self.rules.estimates, self.rules.polls);
         let player = self.writing(token)?;
         if draft.image.as_ref().is_some_and(|i| !player.uploads.contains(i)) {
             return Err(AppError::bad("Dieses Foto ist nicht angekommen. Nimm es noch einmal."));
         }
         let task = player.tasks.get_mut(slot).ok_or(AppError::NotFound)?;
+        if draft.poll {
+            if !polls {
+                return Err(AppError::bad("Abstimmungen sind heute ausgeschaltet."));
+            }
+            task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options: Vec::new(), correct: 0, image: draft.image, number: None, poll: true });
+            return Ok(());
+        }
         if let Some(n) = draft.number {
             if !estimates {
                 return Err(AppError::bad("Schätzfragen sind heute ausgeschaltet."));
@@ -53,7 +60,7 @@ impl Game {
             }
             let unit = if n.unit.trim().is_empty() { String::new() } else { text(&n.unit, 20, "Die Einheit")? };
             let title = text(&draft.title, 160, "Die Frage")?;
-            task.question = Some(Draft { title, options: Vec::new(), correct: 0, image: draft.image, number: Some(Number { value: n.value, unit }) });
+            task.question = Some(Draft { title, options: Vec::new(), correct: 0, image: draft.image, number: Some(Number { value: n.value, unit }), poll: false });
             return Ok(());
         }
         let options = draft.options.iter().map(|o| text(o, 60, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
@@ -66,7 +73,7 @@ impl Game {
         if distinct.len() != 4 {
             return Err(AppError::bad("Zwei Antworten sind gleich."));
         }
-        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct, image: draft.image, number: None });
+        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct, image: draft.image, number: None, poll: false });
         Ok(())
     }
 
@@ -90,7 +97,7 @@ impl Game {
                 let mut order: Vec<usize> = (0..d.options.len()).collect();
                 shuffle(&mut order);
                 questions.push((turn, Question {
-                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(), number: d.number.clone(),
+                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(), number: d.number.clone(), poll: d.poll, elected: Vec::new(),
                     options: order.iter().map(|i| d.options[*i].clone()).collect(),
                     correct: order.iter().position(|i| *i == d.correct).unwrap_or(0),
                     asked: 0, wrong: 0,

@@ -20,6 +20,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel", get(current).post(create).delete(end))
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
+        .route("/spiel/kategorien", put(choose_categories))
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
         .route("/spiel/pause", post(pause))
@@ -38,19 +39,27 @@ async fn current(State(spiele): State<Spiele>, user: CurrentUser) -> Json<Value>
 struct Create {
     /// Der Jahreswechsel in der Zeitzone des großen Bildschirms, Millisekunden seit 1970.
     midnight: Option<i64>,
+    /// Titel der Kategorien. Ohne Angabe gilt die Auswahl vom letzten Mal.
+    categories: Option<Vec<String>>,
 }
 
 /// Ein laufendes Spiel muss man erst beenden, damit es niemand aus Versehen ersetzt.
 async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<StatusCode> {
-    let (categories, dares) = karten::for_game(&spiele.kit, &user).await?;
+    let (categories, last, dares) = karten::for_game(&spiele.kit, &user).await?;
     if categories.is_empty() {
         return Err(AppError::bad("Es gibt keine Kategorien. Leg unter Karten mindestens eine an."));
     }
+    let chosen = input.categories.as_ref().unwrap_or(&last);
+    let mut game = Game::new(String::new(), user.id, categories, dares);
+    game.midnight = input.midnight;
+    game.choose_categories(chosen)?;
     spiele.insert(user.id, |code| {
-        let mut game = Game::new(code, user.id, categories, dares);
-        game.midnight = input.midnight;
+        game.code = code;
         game
     })?;
+    if input.categories.is_some() {
+        karten::remember(&spiele.kit, &user, chosen).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -60,6 +69,22 @@ fn own(spiele: &Spiele, user: &CurrentUser) -> AppResult<String> {
 
 async fn rules(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Rules>) -> AppResult<StatusCode> {
     spiele.change(&own(&spiele, &user)?, |g| g.set_rules(input))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Chosen {
+    categories: Vec<String>,
+}
+
+async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
+    // Seit dem Eröffnen können Karten dazugekommen sein, auch über den geheimen Link.
+    let (cards, ..) = karten::for_game(&spiele.kit, &user).await?;
+    spiele.change(&own(&spiele, &user)?, |g| {
+        g.add_categories(cards);
+        g.choose_categories(&input.categories)
+    })?;
+    karten::remember(&spiele.kit, &user, &input.categories).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -119,7 +144,7 @@ async fn end(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<Statu
 }
 
 /// Adresse, unter der die App von außen erreichbar ist: `PUBLIC_URL`, sonst die, unter der sie gerade geöffnet ist.
-fn base_url(config: &KitConfig, headers: &HeaderMap) -> String {
+pub(super) fn base_url(config: &KitConfig, headers: &HeaderMap) -> String {
     if let Some(url) = &config.public_url {
         return url.clone();
     }
@@ -148,7 +173,6 @@ fn glasses(g: &Game) -> Value {
 
 /// Was auf dem großen Bildschirm steht. Lösung und Autor sind erst dabei, wenn die Frage geschlossen ist.
 fn view(g: &Game, link: &str) -> Value {
-    let author = g.question().map(|q| q.author);
     let players: Vec<Value> = g
         .players
         .iter()
@@ -162,10 +186,13 @@ fn view(g: &Game, link: &str) -> Value {
     let (round, rounds) = g.round();
     // Beim Antworten zählt der Autor nicht mit. Wer es ist, verrät erst die Auswertung.
     let mut out = json!({
-        "code": g.code, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "max_rounds": g.categories.len(), "players": players,
+        "code": g.code, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
+    if g.phase == Phase::Lobby {
+        out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();
+    }
     if g.rules.reactions {
         out["reactions"] = json!(g.reactions);
     }
@@ -199,14 +226,14 @@ fn view(g: &Game, link: &str) -> Value {
     let category = &g.categories[q.category];
     out["category"] = json!({ "title": category.title, "hint": category.hint, "questions": g.questions.iter().filter(|o| o.category == q.category).count() });
     if g.phase == Phase::Wette {
-        let betting = || g.players.iter().filter(|p| Some(p.id) != author);
-        out["bets"] = json!({ "in": betting().filter(|p| p.bet.is_some()).count(), "of": betting().count(), "estimate": q.number.is_some() });
+        let betting = || g.players.iter().filter(|p| !g.sits_out(p.id));
+        out["bets"] = json!({ "in": betting().filter(|p| p.bet.is_some()).count(), "of": betting().count(), "estimate": q.number.is_some(), "poll": q.poll });
     }
     if !matches!(g.phase, Phase::Frage | Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost) {
         return out;
     }
-    let guessers = || g.players.iter().filter(|p| Some(p.id) != author);
-    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "unit": q.number.as_ref().map(|n| &n.unit) });
+    let guessers = || g.players.iter().filter(|p| !g.sits_out(p.id));
+    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit) });
     out["answered"] = json!(guessers().filter(|p| p.answer.is_some()).count());
     out["guessers"] = json!(guessers().count());
     if g.phase == Phase::Frage {
@@ -216,6 +243,10 @@ fn view(g: &Game, link: &str) -> Value {
     out["question"]["number"] = json!(q.number.as_ref().map(|n| n.value));
     out["question"]["author"] = json!(q.author_name);
     out["question"]["author_id"] = json!(q.author);
+    if q.poll {
+        let (who, votes) = g.elected();
+        out["elected"] = json!({ "who": who, "votes": votes, "points": g.players.iter().find(|p| who.contains(&p.id)).map(|p| p.gained) });
+    }
     out["winner"] = json!(g.winner().map(|p| json!({ "id": p.id, "name": p.name, "gained": p.gained, "value": p.answer.map(|a| a.value) })));
     out["right"] = json!(guessers().filter(|p| p.right).count());
     if g.phase == Phase::Ergebnis {
