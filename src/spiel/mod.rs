@@ -7,6 +7,7 @@ pub mod host;
 pub mod logik;
 mod platz;
 pub mod rueckblick;
+pub mod saetze;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -216,6 +217,7 @@ impl Spiele {
     pub async fn sweep(&self) -> anyhow::Result<()> {
         let mut used = self.pictures();
         used.extend(rueckblick::images(&self.kit.db).await?);
+        used.extend(saetze::images(&self.kit.db).await?);
         self.images.sweep(&used).await?;
         Ok(())
     }

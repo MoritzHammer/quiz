@@ -10,7 +10,7 @@ use super::MAX_PLAYERS;
 pub struct Rules {
     /// So viele Kategorien werden gespielt, die ersten der Liste. Siehe `choose_categories`.
     pub rounds: usize,
-    /// So viele Fragen denkt sich jeder aus, jede in einer anderen Kategorie.
+    /// So viele Fragen denkt sich jeder aus, jede in einer anderen Kategorie. Keine geht nur mit gespeicherten Fragen.
     pub per_player: usize,
     /// So viele Fragen werden höchstens gespielt, 0 heißt alle.
     pub questions: usize,
@@ -64,7 +64,7 @@ impl Default for Rules {
 
 impl Rules {
     pub(super) fn check(self, categories: usize) -> AppResult<Self> {
-        let ok = (1..=categories).contains(&self.rounds) && (1..=5).contains(&self.per_player) && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds) && self.surprises <= 50 && self.bets <= 2 && matches!(self.teams, 0 | 2..=4);
+        let ok = (1..=categories).contains(&self.rounds) && self.per_player <= 5 && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds) && self.surprises <= 50 && self.bets <= 2 && matches!(self.teams, 0 | 2..=4);
         if ok { Ok(self) } else { Err(AppError::bad("Diese Regeln gehen nicht.")) }
     }
 }

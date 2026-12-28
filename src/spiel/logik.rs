@@ -16,6 +16,7 @@ mod schlagzeile;
 mod schreiben;
 mod standardfrage;
 mod strafe;
+mod vorrat;
 mod wette;
 mod zuschauer;
 mod zwischenspiel;
@@ -23,6 +24,7 @@ mod zwischenspiel;
 pub use pause::Pause;
 pub use regeln::Rules;
 pub use schlagzeile::Headline;
+pub use vorrat::QuestionSet;
 pub use wette::STAKES;
 pub use zuschauer::{Proof, Reaction};
 pub use zwischenspiel::{Duelist, Event, HouseRule};
@@ -287,6 +289,9 @@ pub struct Game {
     pub color: String,
     #[serde(default)]
     pub logo: Option<String>,
+    /// Gespeicherte Fragen aus früheren Quizzen, siehe `vorrat.rs`.
+    #[serde(default)]
+    pub stock: Vec<QuestionSet>,
     /// Schlüssel des Anlasses, siehe `anlass.rs`. Leer heißt: keiner.
     #[serde(default)]
     pub occasion: String,
@@ -363,7 +368,7 @@ impl Game {
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
-            passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), color: String::new(), logo: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
+            passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), color: String::new(), logo: None, stock: Vec::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
             pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
     }
@@ -382,7 +387,7 @@ impl Game {
 
     /// Alle Fotos dieses Spiels: Profilbilder, die zu Fragen und Beweisfotos.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref())).chain(self.slides().map(|s| s.1)).chain(&self.logo)
+        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref())).chain(self.slides().map(|s| s.1)).chain(&self.logo).chain(self.stock.iter().flat_map(QuestionSet::images))
     }
 
     pub fn victim(&self) -> Option<&Player> {
@@ -440,6 +445,9 @@ impl Game {
     pub fn set_rules(&mut self, rules: Rules) -> AppResult<()> {
         if self.phase != Phase::Lobby {
             return Err(AppError::Conflict("Die Regeln stehen fest, das Spiel läuft schon.".into()));
+        }
+        if rules.per_player == 0 && self.stock.is_empty() {
+            return Err(AppError::bad("Ohne gespeicherte Fragen muss jeder mindestens eine schreiben."));
         }
         self.rules = rules.check(self.categories.len())?;
         if self.rules.early {

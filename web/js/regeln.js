@@ -5,8 +5,8 @@ import { either, partnerName, pay, pays } from '/mit/worte.js';
 
 
 /** So viele Fragen kommen höchstens zusammen. */
-export function played({ rules, players }) {
-  const written = players.length * Math.min(rules.per_player, rules.rounds);
+export function played({ rules, players, stock }) {
+  const written = players.length * Math.min(rules.per_player, rules.rounds) + stock.reduce((sum, s) => sum + s.count, 0);
   return rules.questions ? Math.min(rules.questions, written) : written;
 }
 
@@ -33,7 +33,7 @@ function penalty(rules) {
 const hasSurprises = (rules) => rules.surprises > 0 && (rules.duels || rules.events);
 
 const steps = (rules) => [
-  ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`}, dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen.`],
+  ['Denkt euch was aus', rules.per_player ? `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`}, dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen.` : 'Jeder schreibt eine Wahrheit und eine Pflicht. Die Fragen sind schon da.'],
   ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.${rules.estimates ? ' Bei Schätzfragen zählt, wer am nächsten dran ist.' : ''}`],
   ...(rules.polls ? [['Manchmal wird abgestimmt', `Wer von uns würde eher …? Die Person mit den meisten Stimmen bekommt 500 Punkte und ${either(rules.sips === 1 ? 'einen Schluck' : `${rules.sips} Schlucke`, 'eine kleine Aufgabe')}.`]] : []),
   ...(rules.headlines ? [['Zwischendurch eine Schlagzeile', `Jeder hat ein Foto zu einer Überschrift. Ihr gebt Daumen hoch oder runter: 500 Punkte dazu oder weg. Bei runter und bei Gleichstand ${either('wird getrunken', 'gibt es eine kleine Aufgabe')}.`]] : []),

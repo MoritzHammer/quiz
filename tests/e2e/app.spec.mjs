@@ -1031,6 +1031,36 @@ test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, 
   await expect(page.locator('.stage-solution')).toBeVisible();
   expect(await fits()).toBeLessThanOrEqual(0);
   await page.screenshot({ path: test.info().outputPath('ergebnis.png') });
+  // Die Fragen lassen sich aufheben und in ein neues Quiz mitnehmen.
+  const sets = async () => {
+    await page.getByRole('button', { name: 'Menü' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Gespeicherte Fragen' }).click();
+  };
+  await sets();
+  await page.getByRole('button', { name: 'Fragen speichern (2)' }).click();
+  await expect(page.getByRole('dialog').locator('.list-row')).toContainText('2 Fragen');
+  expect(await designProblems(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: { name: 'Runde zwei' } });
+  await page.goto('/#/karten');
+  await page.goto('/#/');
+  await expect(page.locator('.stage .stage-crumb')).toHaveText('Runde zwei');
+  await sets();
+  await page.getByRole('button', { name: /dazunehmen$/ }).click();
+  await expect(page.getByRole('button', { name: /herausnehmen$/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByLabel('Fragen, die jeder schreibt').selectOption('0');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sets();
+  await page.getByRole('button', { name: /löschen$/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByRole('dialog').locator('.list-row')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.request.delete('/api/spiel');
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();

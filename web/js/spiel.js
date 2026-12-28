@@ -133,7 +133,7 @@ function stage({ root, signal }, onGone) {
     if (!btn || !state) return;
     if (btn === next) send(forward);
     if (btn.dataset.choose) send(() => api.post(here('/api/spiel/strafe'), { step: state.step, kind: btn.dataset.choose }));
-    if (btn.matches('[data-menu]')) openMenu(state);
+    if (btn.matches('[data-menu]')) openMenu(() => state);
   }, { signal: stop.signal });
 
   live(here('/api/spiel/live'), {

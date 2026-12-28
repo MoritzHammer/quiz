@@ -9,12 +9,14 @@ import { sipsText } from '/mit/worte.js';
 import { duration, played, rulesList } from './regeln.js';
 import { openLook } from './aussehen.js';
 import { openCountdown } from './countdown.js';
+import { openSets } from './saetze.js';
 import { isLoud, setLoud } from './ton.js';
 
 const sips = [1, 2, 3, 4, 5].map((n) => [n, sipsText(n)]);
 const attempt = async (work) => { try { await work(); return true; } catch (err) { toast(err.message, { kind: 'error' }); return false; } };
 
-export function openMenu(state) {
+export function openMenu(current) {
+  const state = current();
   const full = document.fullscreenElement;
   const items = [
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
@@ -30,6 +32,7 @@ export function openMenu(state) {
     !state.paused && state.rules.midnight && state.midnight && ['trial', 'Countdown ausprobieren'],
     state.phase !== 'ende' && ['countdown', 'Countdown einstellen'],
     ['cards', 'Karten bearbeiten'],
+    ['sets', 'Gespeicherte Fragen'],
     ['all', 'Alle Quizze'],
   ].filter(Boolean);
   const modal = openModal({
@@ -43,6 +46,7 @@ export function openMenu(state) {
     trial: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true, trial: true })),
     name: () => openName(state),
     look: () => openLook(state, attempt),
+    sets: () => attempt(() => openSets(current, attempt)),
     countdown: () => openCountdown(state, attempt),
     rules: () => openRules(state),
     categories: () => attempt(async () => pickCategories(await selectable(state), 'Speichern', (titles) => api.put(here('/api/spiel/kategorien'), { categories: titles }))),
@@ -53,7 +57,7 @@ export function openMenu(state) {
     cards: () => { location.hash = '#/karten'; },
     all: () => { location.hash = '#/?alle=1'; },
     end: async () => {
-      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del(here('/api/spiel')));
+      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg. Willst du die Fragen behalten, speichere sie vorher im Menü unter „Gespeicherte Fragen“.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del(here('/api/spiel')));
     },
   };
   modal.el.addEventListener('click', (e) => {
@@ -158,7 +162,7 @@ function openRules(state) {
   const { rules, players } = state;
   const fields = [
     ['seconds', 'Timer je Frage', [10, 15, 20, 30, 45, 60].map((n) => [n, `${n} Sekunden`])],
-    ['per_player', 'Fragen, die jeder schreibt', [1, 2, 3, 4, 5].map((n) => [n, String(n)])],
+    ['per_player', 'Fragen, die jeder schreibt', [...(state.stock.length ? [[0, 'Keine, nur die gespeicherten']] : []), ...[1, 2, 3, 4, 5].map((n) => [n, String(n)])]],
     ['questions', 'Fragen, die gespielt werden', [[0, 'Alle'], ...[10, 15, 20, 30, 40, 60].map((n) => [n, `Höchstens ${n}, von jedem gleich viele`])]],
     ['losers', 'Wahrheit oder Pflicht je Frage', [[0, 'Niemand'], ...[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? '1 Person, die falsch lag' : `${n} Personen, die falsch lagen`]), [20, 'Alle, die falsch lagen']]],
     ['rest_sips', 'Alle anderen, die falsch lagen, trinken', [[0, 'Nichts'], ...sips]],

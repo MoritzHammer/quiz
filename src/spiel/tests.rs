@@ -389,3 +389,39 @@ async fn farbe_und_logo_gehoeren_zum_quiz() {
     assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel/logo?code={code}"), None).await.0, 204);
     assert!(!spiele.pictures().contains("logo"));
 }
+
+#[tokio::test]
+async fn gespeicherte_fragen_gehoeren_nur_einem_nutzer() {
+    let (kit, app, _, spiele) = crate::build(config("saetze")).await.unwrap();
+    let (_, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "name": "Eins" }))).await;
+    let code = body["code"].as_str().unwrap().to_string();
+    let save = format!("/api/spiel/saetze?code={code}");
+    assert_eq!(call(&app, "alice", "POST", &save, None).await.0, 409, "noch keine Frage");
+    Phone::join(&app, &spiele, &code, "Anna").await;
+    spiele.change(&code, |g| {
+        let draft = serde_json::from_value(json!({ "title": "Alt?", "options": ["a", "b"], "correct": 0, "image": "foto" })).unwrap();
+        g.players[0].tasks = vec![logik::Task { category: 0, question: Some(draft) }];
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(call(&app, "bob", "POST", &save, None).await.0, 404);
+    assert_eq!(call(&app, "alice", "POST", &save, None).await.0, 204);
+    let (_, sets) = call(&app, "alice", "GET", "/api/saetze", None).await;
+    assert_eq!((&sets[0]["name"], &sets[0]["questions"]), (&json!("Eins"), &json!(1)));
+    let id = sets[0]["id"].as_i64().unwrap();
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel?code={code}"), None).await.0, 204);
+    // Das Foto bleibt auch ohne Quiz aufgehoben.
+    assert_eq!(saetze::images(&kit.db).await.unwrap(), ["foto"]);
+
+    assert_eq!(call(&app, "bob", "GET", "/api/saetze", None).await.1, json!([]));
+    assert_eq!(call(&app, "bob", "POST", "/api/spiel", Some(json!({}))).await.0, 200);
+    assert_eq!(call(&app, "bob", "POST", "/api/spiel/vorrat", Some(json!({ "id": id }))).await.0, 404);
+    assert_eq!(call(&app, "bob", "DELETE", &format!("/api/saetze/{id}"), None).await.0, 404);
+
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 200);
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel/vorrat", Some(json!({ "id": id }))).await.0, 204);
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/saetze/{id}"), None).await.0, 204);
+    assert!(spiele.pictures().contains("foto"), "im Quiz ist es weiter in Gebrauch");
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel/vorrat/{id}"), None).await.0, 204);
+    assert!(!spiele.pictures().contains("foto"));
+}

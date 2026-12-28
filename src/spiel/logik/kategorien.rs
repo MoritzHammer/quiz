@@ -7,7 +7,7 @@ use super::{Category, Game, Phase};
 impl Game {
     /// Fragen, die es zu dieser Kategorie schon gibt.
     pub fn written(&self, category: usize) -> usize {
-        self.players.iter().flat_map(|p| &p.tasks).filter(|t| t.category == category && t.question.is_some()).count()
+        self.players.iter().flat_map(|p| &p.tasks).filter(|t| t.category == category && t.question.is_some()).count() + self.stocked().filter(|s| s.category.title == self.categories[category].title).count()
     }
 
     /// Nimmt neue Karten hinten in die Liste auf und übernimmt geänderte Hinweise und feste Fragen.

@@ -24,7 +24,7 @@ export function openLook({ color, logo }, attempt) {
   own.addEventListener('change', sync);
   host.addEventListener('click', async (e) => {
     if (e.target.closest('[data-add]')) file.click();
-    if (e.target.closest('[data-drop]') && await attempt(() => api.del(here('/api/spiel/logo')))) { image = null; draw(); }
+    if (e.target.closest('[data-drop]') && await attempt(() => api.del(here('/api/spiel/logo')))) { image = null; draw(); $('[data-add]', host).focus(); }
   });
   file.addEventListener('change', async () => {
     const [chosen] = file.files;
@@ -33,6 +33,8 @@ export function openLook({ color, logo }, attempt) {
     await attempt(async () => { image = (await api.post(here('/api/spiel/logo'), await shrink(chosen, { size: 800 }))).image; });
     file.value = '';
     draw();
+    // Der Knopf ist neu gezeichnet. Der Fokus bleibt im Fenster, sonst schließt Escape es nicht.
+    $('button', host).focus();
   });
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
