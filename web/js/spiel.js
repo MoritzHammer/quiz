@@ -8,6 +8,7 @@ import { newYear } from './countdown.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
+import { showLook } from '/mit/look.js';
 import { quizName, showName } from '/mit/name.js';
 import { here, setCode } from '/mit/platz.js';
 import { flyer } from '/mit/reaktion.js';
@@ -43,6 +44,7 @@ function occasionField(root, occasions) {
 /** Startseite ohne laufendes Quiz oder mit mehreren: offene auswählen, ein neues eröffnen. */
 async function overview({ root, signal }, games) {
   showName('');
+  showLook();
   render(root, html`${games.length ? html`<section class="start stack stack--tight"><h1 class="section-title">Deine Quizze</h1><ul class="list">${games.map((g) => html`<li><a class="list-row" href="${stageLink(g.code)}"><span class="grow card-main"><span class="list-row-title">${quizName(g.name)}</span><span class="meta-label">${phase(g)}</span></span><span class="badge">${g.code}</span></a></li>`)}</ul></section>` : ''}
     <div class="state-box start"><h${games.length ? 2 : 1} class="section-title">Neues Spiel</h${games.length ? 2 : 1}>
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
@@ -94,8 +96,9 @@ function stage({ root, signal }, onGone) {
     state = s;
     setDry(s.rules.dry);
     showName(s.name);
+    showLook(s);
     // In der Lobby steht der Name groß oben, danach klein neben dem Menü.
-    $('[data-name]', root).textContent = s.phase === 'lobby' ? '' : s.name;
+    render($('[data-name]', root), s.phase === 'lobby' ? html`` : html`${s.logo ? html`<img src="/mit/bild/${s.logo}" alt="">` : ''}<span>${s.name}</span>`);
     const { page, parts, more = '', next: label, disabled = false, quiet = false, after, update } = view(s);
     // Nach einer Pause hat die Frage neue Zeiten und wird neu gezeichnet.
     if (paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }

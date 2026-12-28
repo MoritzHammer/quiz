@@ -282,6 +282,11 @@ pub struct Game {
     /// Der Moment, auf den der Countdown läuft. `None`, wenn er vorbei ist oder es keinen gibt.
     #[serde(default)]
     pub midnight: Option<i64>,
+    /// Farbe für Knöpfe und Rahmen als „#rrggbb“, leer für keine.
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub logo: Option<String>,
     /// Schlüssel des Anlasses, siehe `anlass.rs`. Leer heißt: keiner.
     #[serde(default)]
     pub occasion: String,
@@ -358,7 +363,7 @@ impl Game {
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
-            passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
+            passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), color: String::new(), logo: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
             pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
     }
@@ -377,7 +382,7 @@ impl Game {
 
     /// Alle Fotos dieses Spiels: Profilbilder, die zu Fragen und Beweisfotos.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref())).chain(self.slides().map(|s| s.1))
+        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref())).chain(self.slides().map(|s| s.1)).chain(&self.logo)
     }
 
     pub fn victim(&self) -> Option<&Player> {

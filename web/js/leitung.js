@@ -7,6 +7,7 @@ import { quizName } from '/mit/name.js';
 import { here } from '/mit/platz.js';
 import { sipsText } from '/mit/worte.js';
 import { duration, played, rulesList } from './regeln.js';
+import { openLook } from './aussehen.js';
 import { openCountdown } from './countdown.js';
 import { isLoud, setLoud } from './ton.js';
 
@@ -19,6 +20,7 @@ export function openMenu(state) {
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
     !state.paused && state.phase !== 'ende' && ['pause', 'Pause'],
     state.phase !== 'ende' && ['name', 'Name ändern'],
+    state.phase !== 'ende' && ['look', 'Farbe und Logo'],
     state.phase === 'lobby' && ['categories', 'Kategorien aussuchen'],
     state.phase === 'lobby' && ['rules', 'Einstellungen'],
     ['sound', isLoud() ? 'Ton aus' : 'Ton an'],
@@ -40,6 +42,7 @@ export function openMenu(state) {
     pause: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true })),
     trial: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true, trial: true })),
     name: () => openName(state),
+    look: () => openLook(state, attempt),
     countdown: () => openCountdown(state, attempt),
     rules: () => openRules(state),
     categories: () => attempt(async () => pickCategories(await selectable(state), 'Speichern', (titles) => api.put(here('/api/spiel/kategorien'), { categories: titles }))),

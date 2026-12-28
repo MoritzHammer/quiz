@@ -373,3 +373,19 @@ async fn familienquiz_ist_ohne_trinken_und_hat_eigene_texte() {
     assert_eq!(cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie" && c["chosen"] == true).count(), 10);
     assert!(!cards.to_string().contains("Familienurlaub"));
 }
+
+#[tokio::test]
+async fn farbe_und_logo_gehoeren_zum_quiz() {
+    let (_, app, _, spiele) = crate::build(config("farbe")).await.unwrap();
+    let (_, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
+    let code = body["code"].as_str().unwrap();
+    for (color, status) in [("#1450B4", 204), ("rot", 400), ("#12345", 400), ("#äää", 400)] {
+        assert_eq!(call(&app, "alice", "PUT", "/api/spiel/farbe", Some(json!({ "color": color }))).await.0, status, "{color}");
+    }
+    assert_eq!(call(&app, "bob", "PUT", &format!("/api/spiel/farbe?code={code}"), Some(json!({ "color": "" }))).await.0, 404);
+    assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["color"], json!("#1450b4"));
+    spiele.change(code, |g| { g.logo = Some("logo".into()); Ok(()) }).unwrap();
+    assert!(spiele.pictures().contains("logo"), "die Nacht räumt es nicht weg");
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel/logo?code={code}"), None).await.0, 204);
+    assert!(!spiele.pictures().contains("logo"));
+}

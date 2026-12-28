@@ -10,6 +10,7 @@ import { initSetup } from '/kit/js/setup.js';
 import { initShell } from '/kit/js/shell.js';
 import { initShortcuts } from '/kit/js/shortcuts.js';
 import { setupSteps, tourSteps } from './guide.js';
+import { showLook } from '/mit/look.js';
 import { showName } from '/mit/name.js';
 import { cardsView, KINDS, openCard } from './karten.js';
 import { settings } from './settings.js';
@@ -20,7 +21,7 @@ initBackground();
 mountUserPill();
 
 // Oben links steht der Name des offenen Spiels, auch auf den anderen Seiten.
-api.get('/api/spiel').then(({ game }) => { if (game) showName(game.name); }).catch(() => {});
+api.get('/api/spiel').then(({ game }) => { if (game) { showName(game.name); showLook(game); } }).catch(() => {});
 
 const pages = [
   { path: '/', tab: 'start', title: 'Spiel', view: gameView },

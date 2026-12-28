@@ -1,7 +1,8 @@
 //! Der große Bildschirm: Spiel eröffnen, weiterschalten, beenden. Alles hinter der Anmeldung.
 
 use axum::{
-    extract::{Path, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -22,6 +23,8 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
         .route("/spiel/name", put(rename))
+        .route("/spiel/farbe", put(paint))
+        .route("/spiel/logo", post(logo).delete(drop_logo).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
         .route("/spiel/countdown", put(countdown))
         .route("/spiel/kategorien", put(choose_categories))
         .route("/spiel/weiter", post(next))
@@ -39,7 +42,7 @@ async fn occasions(_: CurrentUser) -> Json<&'static [Occasion]> {
 
 /// Alle Quizze des Nutzers. `game` steht nur da, wenn es genau eines ist: Dann geht es ohne Umweg dorthin.
 async fn current(State(spiele): State<Spiele>, user: CurrentUser) -> Json<Value> {
-    let about = |g: &Game| Some(json!({ "code": g.code, "name": g.name, "phase": g.phase, "players": g.players.len(), "written": g.players.iter().filter(|p| p.is_ready()).count() }));
+    let about = |g: &Game| Some(json!({ "code": g.code, "name": g.name, "color": g.color, "logo": g.logo, "phase": g.phase, "players": g.players.len(), "written": g.players.iter().filter(|p| p.is_ready()).count() }));
     let games: Vec<Value> = spiele.codes_of(user.id).iter().filter_map(|c| spiele.read(c, about)).collect();
     Json(json!({ "game": games.first().filter(|_| games.len() == 1), "games": games }))
 }
@@ -105,6 +108,33 @@ struct Name {
 
 async fn rename(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Name>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.rename(&input.name))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Paint {
+    color: String,
+}
+
+async fn paint(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Paint>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.paint(&input.color))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn logo(State(spiele): State<Spiele>, Own(code): Own, headers: HeaderMap, body: Bytes) -> AppResult<Json<Value>> {
+    let image = super::gast::store(&spiele, &headers, body).await?;
+    spiele.change(&code, |g| {
+        g.logo = Some(image.clone());
+        Ok(())
+    })?;
+    Ok(Json(json!({ "image": image })))
+}
+
+async fn drop_logo(State(spiele): State<Spiele>, Own(code): Own) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| {
+        g.logo = None;
+        Ok(())
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -240,7 +270,7 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();

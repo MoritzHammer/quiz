@@ -138,7 +138,7 @@ async fn rules(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Sock
     };
     let rules = spiele.read(&code, |g| {
         let early = g.rules.early && matches!(g.phase, Phase::Lobby);
-        Some(json!({ "name": g.name, "early": early, "polls": g.rules.polls, "headlines": g.rules.headlines, "losers": g.rules.losers, "rest_sips": g.rules.rest_sips, "dry": g.rules.dry }))
+        Some(json!({ "name": g.name, "color": g.color, "logo": g.logo, "early": early, "polls": g.rules.polls, "headlines": g.rules.headlines, "losers": g.rules.losers, "rest_sips": g.rules.rest_sips, "dry": g.rules.dry }))
     });
     Ok(Json(json!(rules)))
 }
@@ -160,7 +160,7 @@ async fn come_back(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<
 }
 
 /// Prüft und legt ein Foto ab. Das Kit erzeugt es neu und behält nie das Original.
-async fn store(spiele: &Spiele, headers: &HeaderMap, body: Bytes) -> AppResult<String> {
+pub async fn store(spiele: &Spiele, headers: &HeaderMap, body: Bytes) -> AppResult<String> {
     // Ein Bild von einer fremden Seite aus zu senden, ginge ohne Rückfrage nur mit einem einfachen Typ.
     if !headers.get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"image/")) {
         return Err(AppError::bad("Das ist kein Bild."));
@@ -389,7 +389,7 @@ async fn live(State(spiele): State<Spiele>, seat: Result<Seat, AppError>) -> Res
 /// Was ein Handy sieht: nur das Eigene, die Lösung erst, wenn die Frage geschlossen ist.
 fn view(g: &Game, p: &Player) -> Value {
     let mut out = json!({
-        "name": g.name, "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused, "wish": g.wish,
+        "name": g.name, "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused, "wish": g.wish, "color": g.color, "logo": g.logo,
         "sips": g.sips(), "dry": g.rules.dry, "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": g.drinks(p), "score": p.score, "rank": g.rank(p), "of": g.players.len(), "team": p.team },
         "reactions": g.rules.reactions, "mate": g.mate(p.id).and_then(|id| g.player(id)).map(|m| &m.name),
     });

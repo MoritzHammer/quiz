@@ -11,6 +11,7 @@ import { duelView } from './duell.js';
 import { about, explainOnce, helpButton } from './erklaerung.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
 import { ballot, pollResult } from './abstimmung.js';
+import { showLook } from './look.js';
 import { showName } from './name.js';
 import { reactionBar } from './reaktion.js';
 import { betResult, groupViews, proofButton, sendProof } from './runde.js';
@@ -63,7 +64,7 @@ function joinView() {
   const code = linkCode();
   const quiz = about(code);
   showName('', 'Mitspielen');
-  quiz.then((q) => { if (!state) showName(q?.name, 'Mitspielen'); });
+  quiz.then((q) => { if (state) return; showName(q?.name, 'Mitspielen'); showLook(q ?? {}); });
   explainOnce(quiz);
   let face = Math.floor(Math.random() * AVATARS.length);
   let alcohol = false;
@@ -312,6 +313,7 @@ function show(s) {
   state = s;
   setDry(s.dry);
   showName(s.name, 'Mitspielen');
+  showLook(s);
   paintMe(html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong><button type="button" class="my-picture" data-picture aria-label="Dein Bild ändern" title="Dein Bild ändern">${picture(s.me)}</button>`);
   headlines(s);
   if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }

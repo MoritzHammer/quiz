@@ -31,10 +31,11 @@ export const phases = {
     page: () => html`<div class="lobby">
         <div class="stack lobby-join"><img class="qr" src="/api/spiel/qr.svg?code=${s.code}" alt="QR-Code zum Mitspielen" width="400" height="400">
           <p class="body-copy">Oder <strong>${s.link.replace(/^https?:\/\//, '')}</strong> mit dem Code</p><p class="stage-code">${s.code}</p></div>
-        <div class="stack grow"><p class="stage-crumb" data-part="name"></p><h1 class="stage-title">Scannen und mitspielen</h1><div data-part="hint"></div><div data-part="players"></div></div>
+        <div class="stack grow"><div data-part="logo"></div><p class="stage-crumb" data-part="name"></p><h1 class="stage-title">Scannen und mitspielen</h1><div data-part="hint"></div><div data-part="players"></div></div>
       </div>`,
     parts: {
       name: html`${s.name}`,
+      logo: s.logo ? html`<img class="stage-logo" src="/mit/bild/${s.logo}?gross=1" alt="">` : html``,
       hint: /\/\/(localhost|127\.)/.test(s.link) ? html`<div class="alert-box"><strong>Handys erreichen diese Adresse nicht</strong><span>Starte das Spiel mit PUBLIC_URL, siehe SETUP.md.</span></div>` : html``,
       players: s.players.length ? html`<p class="stage-text"><strong>${s.players.length} dabei${s.rules.early ? `, ${s.players.filter((p) => p.ready).length} mit dem Schreiben fertig` : ''}</strong></p>${s.rules.early ? writers(s.players) : people(s, s.players.map((p) => p.id))}` : html`<p class="stage-text">Noch ist niemand da.</p>`,
     },

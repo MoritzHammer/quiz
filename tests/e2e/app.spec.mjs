@@ -1036,7 +1036,7 @@ test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, 
   for (const phone of phones) await phone.context().close();
 });
 
-test('Ein Anlass bringt eigene Kategorien und Einstellungen mit', async ({ page }) => {
+test('Ein Anlass bringt eigene Kategorien und Einstellungen mit', async ({ page, browser, baseURL }) => {
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');
   await page.goto('/#/');
@@ -1052,6 +1052,26 @@ test('Ein Anlass bringt eigene Kategorien und Einstellungen mit', async ({ page 
   await picker.getByLabel('Familienrezepte').uncheck();
   await picker.getByRole('button', { name: /^Spiel eröffnen/ }).click();
   await expect(page.locator('.stage .stage-crumb')).toHaveText('Familienquiz');
+  // Eigene Farbe und eigenes Logo, auf dem Bildschirm und am Handy.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Farbe und Logo' }).click();
+  await page.getByLabel('Eigene Farbe').check();
+  await page.getByLabel('Farbe', { exact: true }).fill('#ffe14d');
+  await page.locator('#logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } }) });
+  await expect(page.getByAltText('Dein Logo')).toHaveJSProperty('complete', true);
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('.stage-logo')).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, await page.locator('.stage-code').innerText(), 'Oma', errors);
+  await expect(phone.locator('.site-header .logo img')).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Mitspielen' })).toHaveCSS('background-color', 'rgb(255, 225, 77)');
+  expect(await designProblems(phone)).toEqual([]);
+  await phone.screenshot({ path: test.info().outputPath('handy.png') });
+  await page.screenshot({ path: test.info().outputPath('lobby.png') });
+  await phone.context().close();
+  expect(errors).toEqual([]);
   // Abgewähltes lässt sich später wieder dazunehmen.
   await page.getByRole('button', { name: 'Menü' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Kategorien aussuchen' }).click();
