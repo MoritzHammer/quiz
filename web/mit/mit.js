@@ -7,6 +7,7 @@ import { confirmDialog, toast } from '/kit/js/ui.js';
 import { AVATARS, chip, picture, shape, teamName } from './avatar.js';
 import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
 import { duelView } from './duell.js';
+import { explainOnce, helpButton } from './erklaerung.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
 import { ballot, pollResult } from './abstimmung.js';
 import { reactionBar } from './reaktion.js';
@@ -47,12 +48,15 @@ async function showSeats(code) {
   };
 }
 
+const linkCode = () => location.hash.slice(1).replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase();
+
 function joinView() {
   stop?.abort();
   paint = painter(root);
   paintMe(html``);
   for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react]')) el.hidden = true;
-  const code = location.hash.slice(1).replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase();
+  const code = linkCode();
+  explainOnce(code);
   let face = Math.floor(Math.random() * AVATARS.length);
   let alcohol = false;
   let photo = null;
@@ -330,5 +334,6 @@ async function start() {
     $('[data-again]', root).addEventListener('click', start);
   }
 }
+helpButton(linkCode);
 addEventListener('hashchange', start);
 start();

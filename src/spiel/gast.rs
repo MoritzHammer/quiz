@@ -36,6 +36,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/ich", get(me))
         .route("/mit/api/beitreten", post(join))
         .route("/mit/api/avatar", post(change_avatar))
+        .route("/mit/api/regeln", get(rules))
         .route("/mit/api/plaetze", get(seats))
         .route("/mit/api/zurueck", post(come_back))
         .route("/mit/api/live", get(live))
@@ -136,6 +137,22 @@ async fn seats(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Sock
         Some(g.players.iter().map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "online": p.online > 0 })).collect::<Vec<_>>())
     });
     Ok(Json(json!(seats.unwrap_or_default())))
+}
+
+/// Was die Erklärung am Handy braucht, auch vor dem Beitreten. Wer schon mitspielt, bekommt die Regeln seines Spiels.
+async fn rules(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Query(input): Query<Code>) -> AppResult<Json<Value>> {
+    let code = match signed_in(&spiele, &headers) {
+        Ok((code, _)) if input.code.is_empty() || input.code.eq_ignore_ascii_case(&code) => code,
+        _ => {
+            spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
+            input.code.trim().to_uppercase()
+        }
+    };
+    let rules = spiele.read(&code, |g| {
+        let early = g.rules.early && matches!(g.phase, Phase::Lobby);
+        Some(json!({ "early": early, "polls": g.rules.polls, "losers": g.rules.losers, "rest_sips": g.rules.rest_sips }))
+    });
+    Ok(Json(json!(rules)))
 }
 
 #[derive(Deserialize)]

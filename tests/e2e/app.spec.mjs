@@ -10,6 +10,8 @@ async function joinPhone(browser, baseURL, code, name, errors) {
   const phone = await context.newPage();
   phone.on('pageerror', (e) => errors.push(`${name}: ${e}`));
   await phone.goto(`/mit#${code}`);
+  // Beim ersten Öffnen steht da, wie es geht.
+  await phone.getByRole('button', { name: 'Alles klar' }).click();
   await phone.getByLabel('Dein Name').fill(name);
   return phone;
 }
@@ -290,6 +292,16 @@ test('Ohne gültigen Code kommt niemand hinein', async ({ browser, baseURL }) =>
   const context = await browser.newContext({ ...PHONE, baseURL });
   const phone = await context.newPage();
   await phone.goto('/mit');
+  const help = phone.getByRole('dialog', { name: 'So geht’s' });
+  await expect(help).toBeVisible();
+  expect(await designProblems(phone)).toEqual([]);
+  await help.getByRole('button', { name: 'Alles klar' }).click();
+  // Nur beim ersten Mal von selbst, danach über den Knopf.
+  await phone.reload();
+  await expect(phone.getByLabel('Dein Name')).toBeVisible();
+  await expect(help).toHaveCount(0);
+  await phone.getByRole('button', { name: 'So geht’s' }).click();
+  await help.getByRole('button', { name: 'Alles klar' }).click();
   await phone.getByLabel('Code vom Bildschirm').fill('ABCD');
   await phone.getByLabel('Dein Name').fill('Dora');
   await phone.getByRole('button', { name: 'Mitspielen' }).click();

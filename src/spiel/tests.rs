@@ -43,6 +43,11 @@ async fn ein_abend_ueber_die_api() {
     assert_eq!(a.post(&app, "/mit/api/beitreten", json!({ "code": code, "name": "Anna", "alcohol": true })).await, 204);
     assert_eq!(spiele.read(&code, |g| Some(g.players.len())), Some(2));
 
+    // Die Erklärung kennt die Regeln schon vor dem Beitreten, aber nur mit gültigem Code.
+    assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["losers"], json!(2));
+    assert_eq!(raw(&app, &a.cookie, "GET", "/mit/api/regeln?code=", None).await.1["losers"], json!(2));
+    assert_eq!(raw(&app, "", "GET", "/mit/api/regeln?code=IIII", None).await.1, Value::Null);
+
     let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20, "surprises": 0, "bets": 0 });
     assert_eq!(call(&app, "alice", "PUT", "/api/spiel/regeln", Some(rules)).await.0, 204);
     let next = |step: u32| call(&app, "alice", "POST", "/api/spiel/weiter", Some(json!({ "step": step })));
