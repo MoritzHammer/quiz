@@ -20,6 +20,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel", get(current).post(create).delete(end))
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
+        .route("/spiel/name", put(rename))
         .route("/spiel/kategorien", put(choose_categories))
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
@@ -31,12 +32,15 @@ pub fn routes(spiele: Spiele) -> Router {
 }
 
 async fn current(State(spiele): State<Spiele>, user: CurrentUser) -> Json<Value> {
-    let game = spiele.code_of(user.id).and_then(|c| spiele.read(&c, |g| Some(json!({ "code": g.code, "phase": g.phase, "players": g.players.len() }))));
+    let game = spiele.code_of(user.id).and_then(|c| spiele.read(&c, |g| Some(json!({ "code": g.code, "name": g.name, "phase": g.phase, "players": g.players.len() }))));
     Json(json!({ "game": game }))
 }
 
 #[derive(Default, Deserialize)]
 struct Create {
+    /// Leer heißt einfach „Quiz“.
+    #[serde(default)]
+    name: String,
     /// Der Jahreswechsel in der Zeitzone des großen Bildschirms, Millisekunden seit 1970.
     midnight: Option<i64>,
     /// Titel der Kategorien. Ohne Angabe gilt die Auswahl vom letzten Mal.
@@ -51,6 +55,7 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     }
     let chosen = input.categories.as_ref().unwrap_or(&last);
     let mut game = Game::new(String::new(), user.id, categories, dares);
+    game.rename(&input.name)?;
     game.midnight = input.midnight;
     game.choose_categories(chosen)?;
     spiele.insert(user.id, |code| {
@@ -69,6 +74,16 @@ fn own(spiele: &Spiele, user: &CurrentUser) -> AppResult<String> {
 
 async fn rules(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Rules>) -> AppResult<StatusCode> {
     spiele.change(&own(&spiele, &user)?, |g| g.set_rules(input))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Name {
+    name: String,
+}
+
+async fn rename(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Name>) -> AppResult<StatusCode> {
+    spiele.change(&own(&spiele, &user)?, |g| g.rename(&input.name))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -184,9 +199,8 @@ fn view(g: &Game, link: &str) -> Value {
         })
         .collect();
     let (round, rounds) = g.round();
-    // Beim Antworten zählt der Autor nicht mit. Wer es ist, verrät erst die Auswertung.
     let mut out = json!({
-        "code": g.code, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
+        "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });

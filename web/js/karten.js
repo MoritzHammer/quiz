@@ -57,7 +57,7 @@ async function openLink(known) {
   modal.el.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-on], [data-off], [data-send]');
     if (!btn) return;
-    if (btn.matches('[data-send]')) { await share(url, 'Hilf mir bei den Kategorien für unser Silvesterquiz.'); return; }
+    if (btn.matches('[data-send]')) { await share(url, 'Hilf mir bei den Kategorien für unser Quiz.'); return; }
     btn.disabled = true;
     const on = btn.matches('[data-on]');
     const next = await work(async () => (on ? api.post('/api/kategorien-link') : (await api.del('/api/kategorien-link'), { url: null })));

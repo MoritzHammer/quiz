@@ -1,6 +1,6 @@
 {
-  "name": "Silvesterquiz",
-  "short_name": "Silvesterquiz",
+  "name": "Quiz",
+  "short_name": "Quiz",
   "lang": "de",
   "start_url": "/",
   "display": "standalone",

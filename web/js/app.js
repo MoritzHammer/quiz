@@ -10,6 +10,7 @@ import { initSetup } from '/kit/js/setup.js';
 import { initShell } from '/kit/js/shell.js';
 import { initShortcuts } from '/kit/js/shortcuts.js';
 import { setupSteps, tourSteps } from './guide.js';
+import { showName } from '/mit/name.js';
 import { cardsView, KINDS, openCard } from './karten.js';
 import { settings } from './settings.js';
 import { gameView } from './spiel.js';
@@ -17,6 +18,9 @@ import { gameView } from './spiel.js';
 initShell();
 initBackground();
 mountUserPill();
+
+// Oben links steht der Name des offenen Spiels, auch auf den anderen Seiten.
+api.get('/api/spiel').then(({ game }) => showName(game?.name)).catch(() => {});
 
 const pages = [
   { path: '/', tab: 'start', title: 'Spiel', view: gameView },
@@ -31,7 +35,7 @@ const cards = listSource({
 });
 const search = { path: '/suche', tab: 'suche', title: 'Suche', view: searchView({ sources: [cards, pageSource(pages)] }) };
 
-const router = startRouter({ appName: 'Silvesterquiz', routes: [search, ...pages] });
+const router = startRouter({ appName: 'Quiz', routes: [search, ...pages] });
 const add = () => openCard({ onSaved: () => router.reload() });
 $('#btn-add').addEventListener('click', add);
 initShortcuts([

@@ -484,7 +484,7 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
   }
   await expect(page.getByRole('heading', { name: / gewinnt!$| gewinnen!$/ })).toBeVisible({ timeout: 15_000 });
   await phones[0].getByRole('link', { name: 'Rückblick ansehen' }).click();
-  await expect(phones[0].getByRole('heading', { name: 'Unser Silvesterquiz' })).toBeVisible();
+  await expect(phones[0].getByRole('heading', { name: 'Unser Quiz' })).toBeVisible();
   await expect(phones[0].locator('ol .list-row')).toHaveCount(3);
   await expect(phones[0].getByText('1.200 Kilometer').first()).toBeVisible();
   await check(phones[0], 'Rückblick');
@@ -722,6 +722,39 @@ test('Feste Frage: nur Antworten schreiben, am Abend steht der Name dabei', asyn
   await expect(phones[1 - author].locator('.from')).toHaveText(`Frage von ${name}`);
   expect(await designProblems(page)).toEqual([]);
   expect(await designProblems(phones[1 - author])).toEqual([]);
+  expect(errors).toEqual([]);
+  await page.request.delete('/api/spiel');
+});
+
+test('Jedes Quiz hat seinen Namen, am Bildschirm und am Handy', async ({ page, browser, baseURL }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.goto('/#/');
+  const mark = page.locator('.wordmark');
+  await expect(mark).toHaveText('Quiz');
+  await page.getByLabel('Name (freiwillig)').fill('Annas Dreißigster');
+  await page.getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  await page.getByRole('button', { name: /^Spiel eröffnen/ }).click();
+  const code = await page.locator('.stage-code').innerText();
+  await expect(page.locator('.stage .stage-crumb')).toHaveText('Annas Dreißigster');
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, code, 'Dora', errors);
+  // Schon vor dem Beitreten.
+  await expect(phone.locator('.wordmark')).toHaveText('Annas Dreißigster');
+  await expect(phone).toHaveTitle('Mitspielen · Annas Dreißigster');
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await expect(phone.getByRole('heading', { name: 'Du bist dabei, Dora' })).toBeVisible();
+  // Später ändern: Es kommt sofort an und passt auch, wenn es lang ist.
+  const long = 'Donaudampfschifffahrtsgesellsc';
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Name ändern' }).click();
+  await page.getByLabel('Name des Quiz').fill(long);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(phone.locator('.wordmark')).toHaveText(long);
+  for (const p of [page, phone]) expect(await designProblems(p)).toEqual([]);
+  await page.goto('/#/karten');
+  await page.reload();
+  await expect(mark).toHaveText(long);
   expect(errors).toEqual([]);
   await page.request.delete('/api/spiel');
 });

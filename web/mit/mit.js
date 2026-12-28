@@ -7,9 +7,10 @@ import { confirmDialog, toast } from '/kit/js/ui.js';
 import { AVATARS, chip, from as fromAuthor, picture, shape, teamName } from './avatar.js';
 import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
 import { duelView } from './duell.js';
-import { explainOnce, helpButton } from './erklaerung.js';
+import { about, explainOnce, helpButton } from './erklaerung.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
 import { ballot, pollResult } from './abstimmung.js';
+import { showName } from './name.js';
 import { reactionBar } from './reaktion.js';
 import { betResult, groupViews, proofButton, sendProof } from './runde.js';
 import { forgetDrafts, writingView } from './schreiben.js';
@@ -56,7 +57,10 @@ function joinView() {
   paintMe(html``);
   for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react]')) el.hidden = true;
   const code = linkCode();
-  explainOnce(code);
+  const quiz = about(code);
+  showName('', 'Mitspielen');
+  quiz.then((q) => { if (!state) showName(q?.name, 'Mitspielen'); });
+  explainOnce(quiz);
   let face = Math.floor(Math.random() * AVATARS.length);
   let alcohol = false;
   let photo = null;
@@ -297,6 +301,7 @@ function headlines(s) {
 function show(s) {
   const moved = state?.step !== s.step;
   state = s;
+  showName(s.name, 'Mitspielen');
   paintMe(html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong><button type="button" class="my-picture" data-picture aria-label="Dein Bild ändern" title="Dein Bild ändern">${picture(s.me)}</button>`);
   headlines(s);
   if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
@@ -335,6 +340,6 @@ async function start() {
     $('[data-again]', root).addEventListener('click', start);
   }
 }
-helpButton(linkCode);
+helpButton(() => about(linkCode()));
 addEventListener('hashchange', start);
 start();

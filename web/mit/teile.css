@@ -38,6 +38,9 @@ img.face { overflow: hidden; }
 .is-first .face--yellow .face-head { stroke: var(--on-yellow); stroke-width: 2; }
 
 /* Das Fragezeichen in der Kopfzeile. Die äußere Linie hat die Farbe der Schrift und passt so zu Tag und Nacht. */
+/* Ein langer Name bekommt zwei kleinere Zeilen, der Rest wird abgeschnitten. */
+.wordmark { min-width: 0; }
+.wordmark.is-long { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--text-sm); line-height: 1.2; }
 .logo-line { fill: none; stroke: currentColor; stroke-width: 5.6; }
 .logo-line--red { stroke: var(--red); }
 .logo-line--blue { stroke: var(--blue); }

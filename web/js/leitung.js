@@ -3,6 +3,7 @@ import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
 import { chip } from '/mit/avatar.js';
+import { quizName } from '/mit/name.js';
 import { duration, played, rulesList, sipsText } from './regeln.js';
 import { isLoud, setLoud } from './ton.js';
 
@@ -14,13 +15,14 @@ export function openMenu(state) {
   const items = [
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
     !state.paused && state.phase !== 'ende' && ['pause', 'Pause'],
+    state.phase !== 'ende' && ['name', 'Name ändern'],
     state.phase === 'lobby' && ['categories', 'Kategorien aussuchen'],
     state.phase === 'lobby' && ['rules', 'Einstellungen'],
     ['sound', isLoud() ? 'Ton aus' : 'Ton an'],
     state.phase === 'lobby' && ['link', 'Link zum Mitspielen verschicken'],
     ['explain', 'Regeln'],
     ['players', 'Mitspieler'],
-    !state.paused && ['trial', 'Countdown zu Mitternacht ausprobieren'],
+    !state.paused && state.rules.midnight && ['trial', 'Countdown an Silvester ausprobieren'],
     ['cards', 'Karten bearbeiten'],
   ].filter(Boolean);
   const modal = openModal({
@@ -32,10 +34,11 @@ export function openMenu(state) {
     full: () => attempt(() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen())),
     pause: () => attempt(() => api.post('/api/spiel/pause', { on: true })),
     trial: () => attempt(() => api.post('/api/spiel/pause', { on: true, trial: true })),
+    name: () => openName(state),
     rules: () => openRules(state),
     categories: () => attempt(async () => pickCategories(await selectable(state.categories), 'Speichern', (titles) => api.put('/api/spiel/kategorien', { categories: titles }))),
     sound: () => setLoud(!isLoud()),
-    link: () => share(`${state.link}#${state.code}`, state.rules.early ? 'Schreib schon mal deine Fragen für unser Silvesterquiz.' : 'Spiel mit beim Silvesterquiz.'),
+    link: () => share(`${state.link}#${state.code}`, invitation(state)),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
     cards: () => { location.hash = '#/karten'; },
@@ -48,6 +51,23 @@ export function openMenu(state) {
     if (!key) return;
     modal.close();
     actions[key]();
+  });
+}
+
+function invitation({ name, rules }) {
+  const quiz = name ? `„${name}“` : '';
+  return rules.early ? `Schreib schon mal deine Fragen für ${quiz || 'unser Quiz'}.` : `Spiel mit bei ${quiz || 'unserem Quiz'}.`;
+}
+
+function openName({ name }) {
+  const modal = openModal({
+    title: 'Name ändern', size: 'small', focus: '#new-name',
+    body: html`<form class="stack"><div class="field"><label for="new-name">Name des Quiz</label><input class="input" id="new-name" maxlength="30" autocomplete="off" placeholder="Quiz" value="${name}"><p class="hint">Steht oben links, auch auf den Handys. Leer heißt einfach „Quiz“.</p></div>
+      <div class="form-actions"><button class="btn btn--primary">Speichern</button></div></form>`,
+  });
+  $('form', modal.el).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (await attempt(() => api.put('/api/spiel/name', { name: $('#new-name', modal.el).value }))) modal.close();
   });
 }
 
@@ -68,7 +88,7 @@ export async function recapList(host, signal) {
   if (!recaps.length || !host.isConnected) return;
   const day = (at) => new Date(at).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
   render(host, html`<section class="start stack stack--tight"><h2 class="panel-title">Rückblicke</h2><ul class="list">${recaps.map((r) => html`<li class="list-row">
-    <a class="grow list-row-title recap-link" href="/mit/rueckblick.html#${r.token}">${day(r.created_at)}, ${r.players} Leute</a><button type="button" class="btn" data-drop="${r.token}" aria-label="Rückblick vom ${day(r.created_at)} löschen">Löschen</button></li>`)}</ul></section>`);
+    <a class="grow list-row-title recap-link" href="/mit/rueckblick.html#${r.token}">${quizName(r.name ?? 'Silvesterquiz')}, ${day(r.created_at)}, ${r.players} Leute</a><button type="button" class="btn" data-drop="${r.token}" aria-label="Rückblick vom ${day(r.created_at)} löschen">Löschen</button></li>`)}</ul></section>`);
   host.addEventListener('click', async (e) => {
     const token = e.target.closest('[data-drop]')?.dataset.drop;
     if (!token || !await confirmDialog({ title: 'Rückblick löschen?', message: 'Der geteilte Link funktioniert dann nicht mehr.', confirmLabel: 'Löschen', danger: true })) return;

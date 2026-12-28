@@ -38,7 +38,7 @@ pub fn build(g: &Game) -> Value {
             json!({ "title": q.title, "image": q.image, "author": q.author_name, "answer": answer, "asked": q.asked, "right": q.asked - q.wrong })
         })
         .collect();
-    json!({ "players": players, "prizes": prizes, "questions": questions })
+    json!({ "name": g.name, "players": players, "prizes": prizes, "questions": questions })
 }
 
 pub async fn save(db: &SqlitePool, token: &str, game: &Game, now: i64) -> anyhow::Result<()> {
@@ -81,12 +81,14 @@ pub fn routes(spiele: Spiele) -> Router {
 #[derive(Serialize, sqlx::FromRow)]
 struct Recap {
     token: String,
+    /// Fehlt bei Rückblicken von vor Version 0.1.4.
+    name: Option<String>,
     players: i64,
     created_at: i64,
 }
 
 async fn list(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<Json<Vec<Recap>>> {
-    Ok(Json(sqlx::query_as("SELECT token, players, created_at FROM recaps WHERE user_id = ? ORDER BY created_at DESC").bind(user.id).fetch_all(&spiele.kit.db).await?))
+    Ok(Json(sqlx::query_as("SELECT token, json_extract(data, '$.name') AS name, players, created_at FROM recaps WHERE user_id = ? ORDER BY created_at DESC").bind(user.id).fetch_all(&spiele.kit.db).await?))
 }
 
 async fn remove(State(spiele): State<Spiele>, user: CurrentUser, Path(token): Path<String>) -> AppResult<StatusCode> {

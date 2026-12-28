@@ -23,6 +23,8 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 .stage-next:not(.btn--primary) { background: var(--surface); }
 .stage-text, .stage .chip, .stage-crumb { font-size: var(--stage-text); }
 .stage-crumb { font-weight: 700; color: var(--muted); }
+.stage-crumb:empty { display: none; }
+.stage-name { flex: 1; min-width: 0; font-weight: 700; color: var(--muted); overflow-wrap: anywhere; }
 .stage-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); }
 .stage-from { display: flex; align-items: center; justify-content: center; gap: var(--space-3); font-size: var(--stage-text); --face: clamp(40px, 4.5vw, 84px); }
 .stage-title, .stage-huge, .stage-choice, .stage-code, .stage-seconds, .stage-clock { font-family: var(--font-display); font-weight: 900; line-height: 1.04; text-transform: uppercase; overflow-wrap: anywhere; }

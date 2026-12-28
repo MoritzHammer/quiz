@@ -23,7 +23,7 @@ const NEW_RULES: [&str; 10] = [
     "Wer „trinken“ sagt, trinkt.",
     "Wer lacht, während jemand eine Strafe macht, trinkt mit.",
     "Alle sprechen sich mit „Sie“ an.",
-    "Wer zuletzt aufsteht, wenn jemand „Neujahr“ ruft, trinkt.",
+    "Wer zuletzt aufsteht, wenn jemand „Prost“ ruft, trinkt.",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

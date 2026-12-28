@@ -34,7 +34,7 @@ async function start() {
   try {
     const items = await api.get(path());
     render(root, html`<div class="stack"><h1 class="section-title">Kategorien</h1>
-      <p class="body-copy">Zu diesen Kategorien denken sich alle beim Silvesterquiz Fragen aus. Tippe auf eine, um sie zu ändern.</p>
+      <p class="body-copy">Zu diesen Kategorien denken sich alle beim Quiz Fragen aus. Tippe auf eine, um sie zu ändern.</p>
       <button type="button" class="btn btn--primary is-big" data-new>Neue Kategorie</button>
       <ul class="list">${items.map((c) => html`<li><button type="button" class="list-row" data-id="${c.id}"><span class="grow idea"><span class="list-row-title">${c.title}</span>${c.hint ? html`<span class="meta-label">${c.hint}</span>` : ''}</span></button></li>`)}</ul></div>`);
     root.onclick = (e) => {

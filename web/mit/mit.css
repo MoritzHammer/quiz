@@ -6,7 +6,7 @@
 .how { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; outline: none; }
 .how li { display: grid; grid-template-columns: 24px 1fr; gap: var(--space-3); }
 .how svg { width: 24px; height: 24px; }
-[data-me] { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+[data-me] { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); white-space: nowrap; }
 .my-picture { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); --face: 32px; }
 .center { align-items: center; text-align: center; }
 .big-face { --face: 112px; }

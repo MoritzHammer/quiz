@@ -43,6 +43,11 @@ async fn ein_abend_ueber_die_api() {
     assert_eq!(a.post(&app, "/mit/api/beitreten", json!({ "code": code, "name": "Anna", "alcohol": true })).await, 204);
     assert_eq!(spiele.read(&code, |g| Some(g.players.len())), Some(2));
 
+    // Der Name ist frei wählbar und steht auch da, bevor man beitritt.
+    assert_eq!(call(&app, "alice", "PUT", "/api/spiel/name", Some(json!({ "name": "  Annas   Dreißigster " }))).await.0, 204);
+    assert_eq!(call(&app, "alice", "PUT", "/api/spiel/name", Some(json!({ "name": "x".repeat(31) }))).await.0, 400);
+    assert_eq!(call(&app, "bob", "PUT", "/api/spiel/name", Some(json!({ "name": "Bob" }))).await.0, 404);
+    assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["name"], json!("Annas Dreißigster"));
     // Die Erklärung kennt die Regeln schon vor dem Beitreten, aber nur mit gültigem Code.
     assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["losers"], json!(2));
     assert_eq!(raw(&app, &a.cookie, "GET", "/mit/api/regeln?code=", None).await.1["losers"], json!(2));
@@ -236,6 +241,8 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
     for (name, dir, state) in [
         ("0.1.2-schreiben", "stand-schreiben", include_str!("../../tests/staende/0.1.2-schreiben.json")),
         ("0.1.2-frage", "stand-frage", include_str!("../../tests/staende/0.1.2-frage.json")),
+        ("0.1.3-frage", "stand-frage-3", include_str!("../../tests/staende/0.1.3-frage.json")),
+        ("0.1.3-schreiben", "stand-schreiben-3", include_str!("../../tests/staende/0.1.3-schreiben.json")),
     ] {
         let (kit, app, _, _) = crate::build(config(dir)).await.unwrap();
         call(&app, "alice", "GET", "/api/me", None).await;
@@ -250,6 +257,7 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
         assert_eq!(missing(&old, &serde_json::from_str(&saved).unwrap(), name), Vec::<String>::new());
         assert!(saved.contains("Anna fragt mit Foto") && saved.contains("Ben lässt abstimmen") && saved.contains("Cem Pflicht"), "{name}");
         assert_eq!(spiele.pictures().len(), 1, "das Foto bleibt in Gebrauch");
+        assert_eq!(spiele.read(code, |g| Some(g.name.clone())).as_deref(), Some("Silvesterquiz"), "der alte Name bleibt");
     }
 }
 

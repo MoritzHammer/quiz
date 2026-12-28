@@ -1,4 +1,4 @@
-# Silvesterquiz
+# Quiz
 
 Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. Ein großer Bildschirm zeigt das Spiel, bis zu 20 Leute spielen per QR-Code am Handy mit. Gebaut mit dem [Bauhaus-Kit](https://github.com/MoritzHammer/Bauhaus-Kit): Rust, SQLite und Vanilla-JS in einem Programm.
 
@@ -14,6 +14,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Joker:** Jeder darf einmal am Abend seine Strafe weitergeben.
 - **Ohne Alkohol:** Beim Beitritt wählbar, statt zu trinken gibt es eine kleine Aufgabe.
 - **Pause und Mitternacht:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende.
+- **Eigener Name:** Jedes Quiz heißt, wie du willst, einstellbar beim Eröffnen und im Menü. Ohne Namen einfach „Quiz“.
 - **Kurz erklärt:** Beim ersten Öffnen des Links steht am Handy, wie es geht, passend zu den Einstellungen. Danach über das Fragezeichen oben.
 - **Feste Fragen:** Wo die Kategorie schon die Frage ist, schreibt man nur noch vier Antworten. Unter Karten für jede Kategorie einstellbar.
 - **Eigenes Bild:** Ein Gesicht aussuchen oder ein Foto zuschneiden, auch noch nach dem Beitreten.

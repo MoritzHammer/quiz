@@ -7,6 +7,7 @@ import { live, painter, serverNow, stayAwake } from '/mit/live.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
+import { showName } from '/mit/name.js';
 import { flyer } from '/mit/reaktion.js';
 
 /** Der nächste Jahreswechsel, hier in der Zeitzone des Bildschirms. */
@@ -14,9 +15,11 @@ const newYear = () => new Date(new Date().getFullYear() + 1, 0, 1).getTime();
 
 async function hasGame({ root, signal }, onStart) {
   const { game } = await api.get('/api/spiel', { signal });
+  showName(game?.name);
   if (game) return true;
   render(root, html`<div class="state-box start"><h1 class="section-title">Neues Spiel</h1>
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
+    <div class="field"><label for="quiz-name">Name (freiwillig)</label><input class="input" id="quiz-name" maxlength="30" autocomplete="off" placeholder="Quiz"></div>
     <button type="button" class="btn btn--primary" data-open>Kategorien aussuchen</button></div><div data-recaps></div>`);
   recapList($('[data-recaps]', root), signal);
   $('[data-open]', root).addEventListener('click', async (e) => {
@@ -24,7 +27,7 @@ async function hasGame({ root, signal }, onStart) {
     try {
       const all = (await api.get('/api/karten', { signal })).filter((c) => c.kind === 'kategorie');
       if (!all.length) throw new Error('Es gibt keine Kategorien. Leg unter Karten mindestens eine an.');
-      pickCategories(all, 'Spiel eröffnen', async (categories) => { await api.post('/api/spiel', { midnight: newYear(), categories }); onStart(); });
+      pickCategories(all, 'Spiel eröffnen', async (categories) => { await api.post('/api/spiel', { name: $('#quiz-name', root).value, midnight: newYear(), categories }); onStart(); });
     } catch (err) { if (err.name !== 'AbortError') toast(err.message, { kind: 'error' }); } finally { e.target.disabled = false; }
   });
   return false;
@@ -40,7 +43,7 @@ function stage({ root, signal }, onGone) {
   signal.addEventListener('abort', () => stop.abort());
   let state = null;
   render(root, html`<div class="stage"><div class="stage-body" data-body></div><div class="stage-bar">
-    <button type="button" class="btn" data-menu>Menü</button>
+    <button type="button" class="btn" data-menu>Menü</button><span class="stage-name" data-name></span>
     <button type="button" class="btn btn--primary stage-next" data-next></button></div></div>`);
   const [body, next] = ['[data-body]', '[data-next]'].map((sel) => $(sel, root));
   const paint = painter(body);
@@ -51,6 +54,9 @@ function stage({ root, signal }, onGone) {
   const view = (s) => (s.paused ? pauseView(s) : phases[s.phase](s));
   const show = (s) => {
     state = s;
+    showName(s.name);
+    // In der Lobby steht der Name groß oben, danach klein neben dem Menü.
+    $('[data-name]', root).textContent = s.phase === 'lobby' ? '' : s.name;
     const { page, parts, more = '', next: label, disabled = false, quiet = false, after, update } = view(s);
     // Nach einer Pause hat die Frage neue Zeiten und wird neu gezeichnet.
     if (paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }
@@ -75,7 +81,7 @@ function stage({ root, signal }, onGone) {
       await api.post('/api/spiel/pause', { on: false });
       return;
     }
-    if (state.phase === 'ende') { await share(`${state.link}/rueckblick.html#${state.recap}`, 'Unser Silvesterquiz im Rückblick.'); return; }
+    if (state.phase === 'ende') { await share(`${state.link}/rueckblick.html#${state.recap}`, state.name ? `„${state.name}“ im Rückblick.` : 'Unser Quiz im Rückblick.'); return; }
     const { ask } = view(state);
     if (!ask || await confirmDialog(ask)) await api.post('/api/spiel/weiter', { step });
   };

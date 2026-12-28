@@ -24,11 +24,13 @@ const steps = (rules) => [
 
 let open = false;
 
-export async function explain(code) {
+/** Name und Regeln des Spiels. Ohne Antwort lieber allgemein erklären als gar nicht. */
+export const about = (code) => api.get(`/mit/api/regeln?code=${encodeURIComponent(code)}`).catch(() => null);
+
+async function explain(quiz) {
   if (open) return;
   open = true;
-  // Ohne Antwort lieber allgemein erklären als gar nicht.
-  const rules = await api.get(`/mit/api/regeln?code=${encodeURIComponent(code)}`).catch(() => null);
+  const rules = await quiz;
   const modal = openModal({
     title: 'So geht’s', size: 'small', focus: '.how',
     body: html`<div class="stack"><p class="body-copy">Ein Quiz über euch selbst. Wer falsch liegt, muss ran oder trinkt.</p>
@@ -41,10 +43,10 @@ export async function explain(code) {
   try { localStorage.setItem(KEY, '1'); } catch { /* dann eben beim nächsten Mal wieder */ }
 }
 
-export function explainOnce(code) {
+export function explainOnce(quiz) {
   let seen = null;
   try { seen = localStorage.getItem(KEY); } catch { /* wie beim ersten Mal */ }
-  if (!seen) explain(code);
+  if (!seen) explain(quiz);
 }
 
-export const helpButton = (code) => $('[data-help]').addEventListener('click', () => explain(code()));
+export const helpButton = (quiz) => $('[data-help]').addEventListener('click', () => explain(quiz()));

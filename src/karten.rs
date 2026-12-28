@@ -280,6 +280,7 @@ mod tests {
         call(&app, "alice", "GET", "/api/karten", None).await;
         sqlx::raw_sql(
             "DELETE FROM cards WHERE kind = 'kategorie' AND chosen = 1;
+             UPDATE cards SET title = 'Unser Jahr 2026' WHERE title = 'Unser Jahr';
              UPDATE cards SET hint = 'Von mir geändert' WHERE title = 'Verborgene Talente';
              ALTER TABLE cards DROP COLUMN chosen;",
         )

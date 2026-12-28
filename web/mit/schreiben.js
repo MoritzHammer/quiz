@@ -65,7 +65,7 @@ function draw(root, s, send) {
       <p class="meta-label">${step}</p>
       <h1 class="section-title">Wahrheit und Pflicht</h1>
       <p class="body-copy">Das trifft jemand anderen, der eine Frage falsch hat. Wer kneift, trinkt.</p>
-      <div class="field"><label for="truth">Wahrheit: eine Frage, die man ehrlich beantworten muss</label><textarea class="textarea" id="truth" required maxlength="160" placeholder="Was war 2026 dein peinlichster Moment?">${p.truth}</textarea></div>
+      <div class="field"><label for="truth">Wahrheit: eine Frage, die man ehrlich beantworten muss</label><textarea class="textarea" id="truth" required maxlength="160" placeholder="Was war dieses Jahr dein peinlichster Moment?">${p.truth}</textarea></div>
       <div class="field"><label for="dare">Pflicht: etwas, das man machen muss</label><textarea class="textarea" id="dare" required maxlength="160" placeholder="Tanze 20 Sekunden ohne Musik.">${p.dare}</textarea></div>
       <button class="btn btn--primary is-big">Speichern</button>
       <button type="button" class="btn is-big" data-back>Übersicht</button>

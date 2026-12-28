@@ -8,6 +8,7 @@ mod abstimmung;
 mod frage;
 mod gemeinsam;
 mod kategorien;
+mod name;
 mod pause;
 mod preise;
 mod schreiben;
@@ -297,6 +298,8 @@ impl Player {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Game {
     pub code: String,
+    #[serde(default = "name::before_names")]
+    pub name: String,
     pub user_id: i64,
     pub rules: Rules,
     pub phase: Phase,
@@ -389,7 +392,7 @@ impl Game {
         let dares = dares.into_iter().map(|(kind, text)| Dare { kind, text, by: None, used: 0 }).collect();
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
-            players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
+            name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
             passed_by: None, paused: None, midnight: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
             pair: Vec::new(), proofs: Vec::new(), reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
