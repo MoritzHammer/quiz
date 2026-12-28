@@ -3,7 +3,8 @@ import { $, html } from '/kit/js/dom.js';
 import { chip, picture, shape } from '/mit/avatar.js';
 import { countdown, untilMidnight } from '/mit/live.js';
 import { confetti, finale } from './rangliste.js';
-import { rulesList, sipsText } from './regeln.js';
+import { either, sipsText } from '/mit/worte.js';
+import { rulesList } from './regeln.js';
 import { groupPhases } from './runde.js';
 import { headlinePhases } from './schlagzeile.js';
 import { play } from './ton.js';
@@ -99,7 +100,7 @@ export const phases = {
   },
   prost: (s) => ({ page: () => middle(glasses(s, true)), next: 'Weiter' }),
   duell: (s) => ({
-    page: () => middle(html`<h1 class="stage-huge">Duell</h1><div class="draw">${faces(s, s.duel.map((d) => d.id))}</div><p class="stage-lead">Wer tippt am schnellsten? Wer verliert, trinkt.</p>`),
+    page: () => middle(html`<h1 class="stage-huge">Duell</h1><div class="draw">${faces(s, s.duel.map((d) => d.id))}</div><p class="stage-lead">Wer tippt am schnellsten? Wer verliert, ${either('trinkt', 'bekommt eine kleine Aufgabe')}.</p>`),
     after: () => play('roll', 1.5),
     next: 'Los geht es',
   }),
@@ -195,13 +196,13 @@ function glasses(s, main = false) {
     ${tasks.length ? html`<ul class="small-tasks">${tasks.map((g) => html`<li>${faces(s, [g.id])}<span>${g.task}</span></li>`)}</ul>` : ''}`;
 }
 
-/** Pause, von Hand oder als Countdown zum neuen Jahr. */
-export function pauseView({ paused }) {
+/** Pause, von Hand oder als Countdown. */
+export function pauseView({ paused, wish }) {
   if (!paused.until) return { page: () => middle(html`<h1 class="stage-huge">Pause</h1><p class="stage-lead">Gleich geht es weiter.</p>`), next: 'Weiterspielen' };
   return {
     page: () => middle(html`<h1 class="stage-title" data-title>${paused.trial ? 'Probe' : 'Gleich ist es so weit'}</h1><p class="stage-clock" data-clock role="timer"></p>`),
-    after: (root) => untilMidnight($('[data-clock]', root), paused.until, () => {
-      $('[data-title]', root).textContent = paused.trial ? 'So sieht es aus' : 'Prost!';
+    after: (root) => untilMidnight($('[data-clock]', root), paused.until, wish, () => {
+      $('[data-title]', root).textContent = paused.trial ? 'So sieht es aus' : either('Prost!', 'Jetzt!');
       confetti(root);
       play('cheer');
     }, () => play('tick')),

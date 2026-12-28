@@ -17,6 +17,7 @@ import { betResult, groupViews, proofButton, sendProof } from './runde.js';
 import { headlineViews } from './schlagzeile.js';
 import { forgetDrafts, writingView } from './schreiben.js';
 import { here, setCode } from './platz.js';
+import { either, partnerName, setDry, sipsText } from './worte.js';
 
 initTheme();
 const root = $('#view-root');
@@ -79,12 +80,14 @@ function joinView() {
         <div class="row" data-photo></div>
       </fieldset>
       <input type="file" accept="image/*" id="photo" hidden>
-      <fieldset class="field"><legend>Wenn du trinken musst</legend>
+      <fieldset class="field" data-drinks><legend>Wenn du trinken musst</legend>
         <div class="seg-group is-wide"><button type="button" data-alcohol="0" aria-pressed="true">Ohne Alkohol</button><button type="button" data-alcohol="1" aria-pressed="false">Mit Alkohol</button></div>
         <p class="hint">Ohne Alkohol bekommst du stattdessen eine kleine Aufgabe.</p>
       </fieldset>
       <button class="btn btn--primary is-big">Mitspielen</button>
     </form>`);
+  // In einem Quiz ohne Trinken gibt es nichts zu wählen.
+  quiz.then((q) => { const el = $('[data-drinks]', root); if (el) el.hidden = Boolean(q?.dry); });
   const typed = () => code || $('#code', root).value;
   const drawPhoto = () => render($('[data-photo]', root), html`
     ${photo ? html`<img class="face" src="${photo.url}" alt="Dein Foto">` : ''}<button type="button" class="btn" data-pick>${photo ? 'Anderes Foto' : 'Lieber ein eigenes Foto'}</button>`);
@@ -120,7 +123,6 @@ function joinView() {
 }
 
 const waiting = (title, text) => html`<div class="stack center"><h1 class="section-title">${title}</h1><p class="body-copy">${text}</p></div>`;
-const sipsText = (n) => `${n} ${n === 1 ? 'Schluck' : 'Schlucke'}`;
 
 /** Gruppen-Urteil: Hat die Person es geschafft? */
 function judging(s) {
@@ -234,7 +236,7 @@ const views = {
   prost: (s) => ({
     page: () => {
       if (s.me.task_now) return html`<div class="stack center"><h1 class="section-title">Kleine Aufgabe</h1>${s.me.joined ? html`<p class="body-copy">Weil ${s.mate} dran ist</p>` : ''}<p class="dare-text">${s.me.task_now}</p></div>`;
-      return s.me.sips_now ? waiting(`Trink ${sipsText(s.me.sips_now)}`, s.me.joined ? `Zusammen mit ${s.mate}. Prost!` : 'Prost!') : waiting('Du bist fein raus', 'Die anderen trinken gerade.');
+      return s.me.sips_now ? waiting(`Trink ${sipsText(s.me.sips_now)}`, s.me.joined ? `Zusammen mit ${s.mate}. Prost!` : 'Prost!') : waiting('Du bist fein raus', either('Die anderen trinken gerade.', 'Die anderen sind gerade dran.'));
     },
   }),
   strafe: (s) => {
@@ -247,9 +249,9 @@ const views = {
   }),
 };
 
-const pauseView = ({ paused }) => (paused.until ? {
+const pauseView = ({ paused, wish }) => (paused.until ? {
   page: () => html`<div class="stack center"><h1 class="section-title">${paused.trial ? 'Probe' : 'Gleich ist es so weit'}</h1><p class="phone-clock" data-clock role="timer"></p></div>`,
-  after: (fresh) => { if (fresh) untilMidnight($('[data-clock]', root), paused.until, () => haptic('success')); },
+  after: (fresh) => { if (fresh) untilMidnight($('[data-clock]', root), paused.until, wish, () => haptic('success')); },
 } : { page: () => waiting('Pause', 'Gleich geht es weiter.') });
 
 root.addEventListener('submit', (e) => {
@@ -301,13 +303,14 @@ function headlines(s) {
   houseRule(s.phase === 'ende' ? null : s.house_rule);
   const mate = $('[data-mate]');
   mate.hidden = !s.mate || ['partner', 'ende'].includes(s.phase);
-  if (!mate.hidden) render(mate, html`<strong>Trinkpartner:</strong> ${s.mate}`);
+  if (!mate.hidden) render(mate, html`<strong>${partnerName()}:</strong> ${s.mate}`);
   bar.hidden = !s.reactions || Boolean(s.tasks) || (!s.paused && isBusy(s));
 }
 
 function show(s) {
   const moved = state?.step !== s.step;
   state = s;
+  setDry(s.dry);
   showName(s.name, 'Mitspielen');
   paintMe(html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong><button type="button" class="my-picture" data-picture aria-label="Dein Bild ändern" title="Dein Bild ändern">${picture(s.me)}</button>`);
   headlines(s);

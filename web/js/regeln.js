@@ -1,8 +1,8 @@
 // Die Regeln in Worten, immer passend zu den Einstellungen. Für die Erklärung am Anfang und zum Nachlesen.
 import { html } from '/kit/js/dom.js';
 import { shape } from '/mit/avatar.js';
+import { either, partnerName, pay, pays } from '/mit/worte.js';
 
-export const sipsText = (n) => `${n} ${n === 1 ? 'Schluck' : 'Schlucke'}`;
 
 /** So viele Fragen kommen höchstens zusammen. */
 export function played({ rules, players }) {
@@ -21,7 +21,7 @@ export function duration(s) {
 
 function rest({ losers, rest_sips: sips }) {
   if (losers >= 20 || !sips) return '';
-  return losers ? ` Alle anderen, die falsch lagen, trinken ${sipsText(sips)}.` : `Alle, die falsch lagen, trinken ${sipsText(sips)}.`;
+  return losers ? ` Alle anderen, die falsch lagen, ${pay(sips)}.` : `Alle, die falsch lagen, ${pay(sips)}.`;
 }
 
 function penalty(rules) {
@@ -35,17 +35,17 @@ const hasSurprises = (rules) => rules.surprises > 0 && (rules.duels || rules.eve
 const steps = (rules) => [
   ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen.`],
   ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.${rules.estimates ? ' Bei Schätzfragen zählt, wer am nächsten dran ist.' : ''}`],
-  ...(rules.polls ? [['Manchmal wird abgestimmt', `Wer von uns würde eher …? Die Person mit den meisten Stimmen bekommt 500 Punkte und ${rules.sips === 1 ? 'einen Schluck' : `${rules.sips} Schlucke`}.`]] : []),
-  ...(rules.headlines ? [['Zwischendurch eine Schlagzeile', 'Jeder hat ein Foto zu einer Überschrift. Ihr gebt Daumen hoch oder runter: 500 Punkte dazu oder weg. Bei runter und bei Gleichstand wird getrunken.']] : []),
+  ...(rules.polls ? [['Manchmal wird abgestimmt', `Wer von uns würde eher …? Die Person mit den meisten Stimmen bekommt 500 Punkte und ${either(rules.sips === 1 ? 'einen Schluck' : `${rules.sips} Schlucke`, 'eine kleine Aufgabe')}.`]] : []),
+  ...(rules.headlines ? [['Zwischendurch eine Schlagzeile', `Jeder hat ein Foto zu einer Überschrift. Ihr gebt Daumen hoch oder runter: 500 Punkte dazu oder weg. Bei runter und bei Gleichstand ${either('wird getrunken', 'gibt es eine kleine Aufgabe')}.`]] : []),
   ['Wer falsch liegt, zahlt', penalty(rules)],
   ...(rules.losers ? [
-    ['Wahrheit, Pflicht oder trinken', `Mitmachen bringt 200 Punkte. Wer kneift, trinkt ${sipsText(rules.sips)}. Ohne Alkohol gibt es stattdessen eine kleine Aufgabe.`],
-    ...(rules.vote ? [['Die Gruppe urteilt', 'Alle stimmen am Handy ab, ob es geschafft ist. Wenn nicht, wird getrunken.']] : []),
+    [`Wahrheit, Pflicht oder ${either('trinken', 'kleine Aufgabe')}`, `Mitmachen bringt 200 Punkte. Wer kneift, ${pays(rules.sips)}.${either(' Ohne Alkohol gibt es stattdessen eine kleine Aufgabe.', '')}`],
+    ...(rules.vote ? [['Die Gruppe urteilt', `Alle stimmen am Handy ab, ob es geschafft ist. Wenn nicht, ${either('wird getrunken', 'gibt es eine kleine Aufgabe')}.`]] : []),
     ...(rules.joker ? [['Ein Joker für jeden', 'Einmal am Abend darfst du deine Strafe an jemand anderen weitergeben.']] : []),
   ] : []),
-  ...(rules.teams ? [['Ihr spielt in Teams', 'Gleich wird ausgelost. Nach jeder Kategorie trinkt das Team mit den wenigsten neuen Punkten.']] : []),
-  ...(rules.partners || rules.bets ? [[rules.partners && rules.bets ? 'Trinkpartner und Wetten' : rules.partners ? 'Trinkpartner' : 'Wetten',
-    `${rules.partners ? 'Je Kategorie werden zwei ausgelost: Trinkt einer, trinkt der andere mit. ' : ''}${rules.bets ? `${rules.bets === 1 ? 'Einmal je Kategorie' : 'Vor jeder Frage'} könnt ihr Punkte darauf setzen, dass ihr richtig liegt.` : ''}`]] : []),
+  ...(rules.teams ? [['Ihr spielt in Teams', `Gleich wird ausgelost. Nach jeder Kategorie ${either('trinkt', 'bekommt')} das Team mit den wenigsten neuen Punkten${either('', ' kleine Aufgaben')}.`]] : []),
+  ...(rules.partners || rules.bets ? [[[...(rules.partners ? [partnerName()] : []), ...(rules.bets ? ['Wetten'] : [])].join(' und '),
+    `${rules.partners ? `Je Kategorie werden zwei ausgelost: ${either('Trinkt einer, trinkt der andere mit', 'Hat einer eine Aufgabe, bekommt der andere auch eine')}. ` : ''}${rules.bets ? `${rules.bets === 1 ? 'Einmal je Kategorie' : 'Vor jeder Frage'} könnt ihr Punkte darauf setzen, dass ihr richtig liegt.` : ''}`]] : []),
   ...(rules.finale || hasSurprises(rules) ? [['Rechnet mit allem', `${hasSurprises(rules) ? 'Zwischendurch gibt es Überraschungen. ' : ''}${rules.finale ? 'Die letzte Frage zählt doppelt.' : ''}`]] : []),
 ];
 

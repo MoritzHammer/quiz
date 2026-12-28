@@ -3,13 +3,14 @@ import { api } from '/kit/js/api.js';
 import { $, html } from '/kit/js/dom.js';
 import { openModal } from '/kit/js/ui.js';
 import { shape } from './avatar.js';
+import { either, setDry } from './worte.js';
 
 const KEY = 'quiz_erklaert';
 
 function punish({ losers }, drink) {
-  if (losers === 0) return drink ? 'Wer falsch liegt, trinkt.' : 'Diesmal ohne Strafe, es geht nur um Punkte.';
-  if (losers >= 20) return 'Alle, die falsch liegen, müssen ran: Wahrheit, Pflicht oder trinken.';
-  return `Von allen, die falsch liegen, ${losers === 1 ? 'wird jemand' : 'werden welche'} ausgelost: Wahrheit, Pflicht oder trinken.${drink ? ' Die übrigen trinken einfach.' : ''}`;
+  if (losers === 0) return drink ? either('Wer falsch liegt, trinkt.', 'Wer falsch liegt, bekommt eine kleine Aufgabe.') : 'Diesmal ohne Strafe, es geht nur um Punkte.';
+  if (losers >= 20) return `Alle, die falsch liegen, müssen ran: Wahrheit, Pflicht oder ${either('trinken', 'kleine Aufgabe')}.`;
+  return `Von allen, die falsch liegen, ${losers === 1 ? 'wird jemand' : 'werden welche'} ausgelost: Wahrheit, Pflicht oder ${either('trinken', 'kleine Aufgabe')}.${drink ? either(' Die übrigen trinken einfach.', ' Die übrigen bekommen auch eine kleine Aufgabe.') : ''}`;
 }
 
 /** rules fehlt, solange der Code noch nicht eingetippt ist. Dann steht nur da, was immer stimmt. */
@@ -17,9 +18,9 @@ const steps = (rules) => [
   rules?.early ? ['Jetzt schon schreiben', 'Denk dir Fragen über euch aus, dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen. Am Abend öffnest du denselben Link wieder.']
     : ['Schreiben', 'Alle denken sich Fragen über die Runde aus, dazu eine Wahrheit und eine Pflicht.'],
   ['Raten', 'Die Frage steht auf dem großen Bildschirm, du tippst hier. Richtig gibt Punkte.'],
-  ...(rules?.polls ? [['Abstimmen', 'Manchmal wählt ihr jemanden. Die meisten Stimmen heißen: trinken und Punkte.']] : []),
+  ...(rules?.polls ? [['Abstimmen', `Manchmal wählt ihr jemanden. Die meisten Stimmen heißen: ${either('trinken', 'kleine Aufgabe')} und Punkte.`]] : []),
   ...(rules?.headlines ? [['Schlagzeilen', 'Du lädst ein Foto zu einer frechen Überschrift hoch. Alle geben Daumen hoch oder runter.']] : []),
-  ['Strafe', `${rules ? punish(rules, rules.rest_sips > 0) : 'Wer falsch liegt, muss ran oder trinkt.'} Ohne Alkohol gibt es eine kleine Aufgabe.`],
+  ['Strafe', `${rules ? punish(rules, rules.rest_sips > 0) : 'Wer falsch liegt, muss ran oder trinkt.'}${either(' Ohne Alkohol gibt es eine kleine Aufgabe.', '')}`],
   ['Gewinnen', 'Wer am Ende die meisten Punkte hat.'],
 ];
 
@@ -32,9 +33,10 @@ async function explain(quiz) {
   if (open) return;
   open = true;
   const rules = await quiz;
+  setDry(rules?.dry);
   const modal = openModal({
     title: 'So geht’s', size: 'small', focus: '.how',
-    body: html`<div class="stack"><p class="body-copy">Ein Quiz über euch selbst. Wer falsch liegt, muss ran oder trinkt.</p>
+    body: html`<div class="stack"><p class="body-copy">Ein Quiz über euch selbst. Wer falsch liegt, muss ran${either(' oder trinkt', '')}.</p>
       <ol class="how" tabindex="-1">${steps(rules).map(([title, text], i) => html`<li>${shape(i % 4)}<div><strong>${title}</strong><p class="body-copy">${text}</p></div></li>`)}</ol>
       <button type="button" class="btn btn--primary is-big" data-close>Alles klar</button></div>`,
   });

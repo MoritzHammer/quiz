@@ -3,7 +3,7 @@ import { $, html } from '/kit/js/dom.js';
 import { chip, teamName } from '/mit/avatar.js';
 import { countdown } from '/mit/live.js';
 import { table } from './rangliste.js';
-import { sipsText } from './regeln.js';
+import { either, partnerName, pay, pays } from '/mit/worte.js';
 import { play } from './ton.js';
 
 const SLIDE_MS = 5000;
@@ -13,7 +13,7 @@ const byIds = (s, ids) => ids.map((id) => s.players.find((p) => p.id === id)).fi
 /** Erst wie die Teams stehen und wer trinkt, dann die Tabelle aller. */
 function standings(s) {
   const losers = s.team_losers.map((t) => teamName(t));
-  const title = losers.length ? `${losers.join(' und ')} ${losers.length === 1 ? 'trinkt' : 'trinken'} ${sipsText(s.team_sips)}` : 'Kein Team trinkt';
+  const title = losers.length ? `${losers.join(' und ')} ${losers.length === 1 ? pays(s.team_sips) : pay(s.team_sips)}` : either('Kein Team trinkt', 'Kein Team muss ran');
   return html`<div class="prizes"><div class="stage-middle" data-turn><h1 class="stage-title">${title}</h1>
       <ol class="team-table">${s.teams.map((t) => html`<li class="option option--${t.id}"><span class="grow">${teamName(t.id)}</span><span>${t.score.toLocaleString('de-DE')} im Schnitt</span></li>`)}</ol></div>
     <div class="stack" data-turn hidden><h2 class="stage-title">Rangliste</h2>${water(s)}${table(s.players)}</div></div>`;
@@ -33,9 +33,9 @@ export const groupPhases = {
     next: 'Weiter',
   }),
   partner: (s) => ({
-    page: () => middle(html`<h1 class="stage-title">Trinkpartner</h1><div class="draw">${byIds(s, s.pair)}</div><p class="stage-lead">Trinkt einer, trinkt der andere mit. Bis zur nächsten Kategorie.</p>`),
+    page: () => middle(html`<h1 class="stage-title">${partnerName()}</h1><div class="draw">${byIds(s, s.pair)}</div><p class="stage-lead">${either('Trinkt einer, trinkt der andere mit', 'Hat einer eine Aufgabe, bekommt der andere auch eine')}. Bis zur nächsten Kategorie.</p>`),
     after: () => play('roll', 1.2),
-    next: 'Prost',
+    next: either('Prost', 'Weiter'),
   }),
   wette: (s) => ({
     page: () => middle(html`<h1 class="stage-huge">Wetten?</h1><p class="stage-lead">${s.bets.poll ? 'Gleich wird abgestimmt. Wer für die Person mit den meisten Stimmen ist, gewinnt.' : s.bets.estimate ? 'Gleich kommt eine Schätzfrage. Wer zur besseren Hälfte gehört, gewinnt.' : 'Schafft ihr die nächste Frage? Setzt eure Punkte am Handy.'}</p>

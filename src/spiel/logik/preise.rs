@@ -50,7 +50,7 @@ impl Game {
         }
         let prize = |title, score, text: String| Prize { title, who: self.players.iter().filter(|p| p.team.is_some_and(|t| teams.iter().any(|o| o.id == t && o.score == score))).map(|p| p.id).collect(), text };
         vec![
-            prize("Trinken noch einmal zusammen", last.score, "Das schwächste Team des Abends".into()),
+            prize(if self.rules.dry { "Schlusslicht mit Herz" } else { "Trinken noch einmal zusammen" }, last.score, "Das schwächste Team des Abends".into()),
             prize("Siegerteam", first.score, format!("Im Schnitt {} Punkte", first.score)),
         ]
     }

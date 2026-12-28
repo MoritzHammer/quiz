@@ -59,7 +59,7 @@ export const headlineViews = (glass) => ({
       const title = h.up > h.down ? 'Daumen hoch' : h.down > h.up ? 'Daumen runter' : h.up ? 'Gleichstand' : 'Niemand hat abgestimmt';
       const kind = h.up > h.down ? 'right' : h.down > h.up ? 'wrong' : 'calm';
       if (h.mine) return html`<div class="stack"><div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1><p>${h.up} hoch, ${h.down} runter</p>${points(h.points)}</div><div class="center">${glass(me)}</div></div>`;
-      return html`<div class="stack center"><h1 class="section-title">${title}</h1><p class="body-copy">${h.up} hoch, ${h.down} runter für ${h.name}</p>${me.joined ? html`<p class="body-copy">Du trinkst mit ${mate} mit.</p>${glass(me)}` : ''}</div>`;
+      return html`<div class="stack center"><h1 class="section-title">${title}</h1><p class="body-copy">${h.up} hoch, ${h.down} runter für ${h.name}</p>${me.joined ? html`<p class="body-copy">Das trifft dich zusammen mit ${mate}.</p>${glass(me)}` : ''}</div>`;
     },
   }),
 });

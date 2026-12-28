@@ -5,15 +5,15 @@ import { answerFields, bindAnswers } from './antworten.js';
 import { photoField } from './foto.js';
 import { currentCode, here } from './platz.js';
 import { headlineForm } from './schlagzeile.js';
+import { either, pay, pays } from './worte.js';
 
-const sips = (n) => (n === 1 ? 'einen Schluck' : `${n} Schlucke`);
 /** Wen eine Frage mit vier Antworten trifft, passend zu den Einstellungen. Der Autor setzt immer aus. */
 function whoDrinks({ losers, sips: big, rest_sips: small }) {
-  const dare = `Wahrheit oder Pflicht. Wer kneift, trinkt ${sips(big)}`;
+  const dare = `Wahrheit oder Pflicht. Wer kneift, ${pays(big)}`;
   if (losers >= 20) return `Alle, die falsch raten, bekommen ${dare}. Du setzt aus.`;
-  if (!losers) return small ? `Alle, die falsch raten, trinken ${sips(small)}. Du setzt aus.` : 'Diesmal trinkt niemand. Du setzt aus.';
+  if (!losers) return small ? `Alle, die falsch raten, ${pay(small)}. Du setzt aus.` : `Diesmal ${either('trinkt niemand', 'muss niemand ran')}. Du setzt aus.`;
   const drawn = losers === 1 ? 'wird eine Person ausgelost und bekommt' : `werden bis zu ${losers} ausgelost und bekommen`;
-  return `Von allen, die falsch raten, ${drawn} ${dare}.${small ? ` Die übrigen trinken ${sips(small)}.` : ''} Du setzt aus.`;
+  return `Von allen, die falsch raten, ${drawn} ${dare}.${small ? ` Die übrigen ${pay(small)}.` : ''} Du setzt aus.`;
 }
 
 const KEY = 'quiz_entwurf';
@@ -82,7 +82,7 @@ function draw(root, s, send) {
     render(root, html`<div data-writing><form class="stack">
       <p class="meta-label">${step}</p>
       <h1 class="section-title">Wahrheit und Pflicht</h1>
-      <p class="body-copy">Das trifft jemand anderen, der eine Frage falsch hat. Wer kneift, trinkt.</p>
+      <p class="body-copy">Das trifft jemand anderen, der eine Frage falsch hat. Wer kneift, ${either('trinkt', 'bekommt eine kleine Aufgabe')}.</p>
       <div class="field"><label for="truth">Wahrheit: eine Frage, die man ehrlich beantworten muss</label><textarea class="textarea" id="truth" required maxlength="160" placeholder="Was war dieses Jahr dein peinlichster Moment?">${p.truth}</textarea></div>
       <div class="field"><label for="dare">Pflicht: etwas, das man machen muss</label><textarea class="textarea" id="dare" required maxlength="160" placeholder="Tanze 20 Sekunden ohne Musik.">${p.dare}</textarea></div>
       <button class="btn btn--primary is-big">Speichern</button>
@@ -104,12 +104,12 @@ function draw(root, s, send) {
       <div class="stack stack--tight" data-photo></div>
       ${kinds.length > 1 ? html`<div class="seg-group is-wide" data-kinds role="group" aria-label="Art der Frage">${kinds.map(([key, label]) => html`<button type="button" data-kind="${key}">${label}</button>`)}</div>` : ''}
       <p class="body-copy" data-when="wahl">${whoDrinks(s.rules)}</p>
-      <p class="body-copy" data-when="zahl">Alle schätzen. Wer am weitesten daneben liegt, trinkt ${sips(s.rules.sips)}. Wer am nächsten dran ist, bekommt die meisten Punkte. Du setzt aus.</p>
+      <p class="body-copy" data-when="zahl">Alle schätzen. Wer am weitesten daneben liegt, ${pays(s.rules.sips)}. Wer am nächsten dran ist, bekommt die meisten Punkte. Du setzt aus.</p>
       ${answerFields(q)}
       <fieldset class="field" data-when="zahl"><legend>Die richtige Zahl</legend>
         <div class="number-row"><input class="input" id="number" type="number" step="1" required autocomplete="off" aria-label="Zahl" placeholder="42" value="${q.number?.value}"><input class="input" id="unit" maxlength="20" autocomplete="off" aria-label="Einheit, zum Beispiel Kilometer" placeholder="Einheit, z. B. Kilometer" value="${q.number?.unit}"></div>
       </fieldset>
-      <p class="body-copy" data-when="stimmen">Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt ${sips(s.rules.sips)} und kassiert Punkte. Du stimmst mit ab.</p>
+      <p class="body-copy" data-when="stimmen">Alle wählen jemanden aus der Runde. Wer die meisten Stimmen hat, ${pays(s.rules.sips)} und kassiert Punkte. Du stimmst mit ab.</p>
       <button class="btn btn--primary is-big">Speichern</button>
       <button type="button" class="btn is-big" data-back>Übersicht</button>
     </form></div>`);

@@ -21,6 +21,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
         .route("/spiel/name", put(rename))
+        .route("/spiel/countdown", put(countdown))
         .route("/spiel/kategorien", put(choose_categories))
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
@@ -98,6 +99,19 @@ async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Own(
         g.choose_categories(&input.categories)
     })?;
     karten::remember(&spiele.kit, &user, &input.categories).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Countdown {
+    /// Millisekunden seit 1970, ohne Angabe ist er aus.
+    at: Option<i64>,
+    #[serde(default)]
+    wish: String,
+}
+
+async fn countdown(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Countdown>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.set_countdown(input.at, &input.wish, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -192,7 +206,7 @@ fn view(g: &Game, link: &str) -> Value {
         .iter()
         .map(|p| {
             json!({
-                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "team": p.team, "online": p.online > 0, "alcohol": p.alcohol,
+                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "team": p.team, "online": p.online > 0, "alcohol": g.drinks(p),
                 "ready": p.is_ready(),
             })
         })
@@ -201,7 +215,7 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();
@@ -275,7 +289,7 @@ fn view(g: &Game, link: &str) -> Value {
         out["glasses"] = glasses(g);
     }
     if let Some(v) = g.victim().filter(|_| g.phase == Phase::Strafe) {
-        out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": v.alcohol, "choice": g.choice, "failed": g.failed, "passed_by": g.passed_by.and_then(|id| g.player(id)).map(|p| &p.name) });
+        out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": g.drinks(v), "choice": g.choice, "failed": g.failed, "passed_by": g.passed_by.and_then(|id| g.player(id)).map(|p| &p.name) });
         if g.is_voting() {
             let yes = g.votes.iter().filter(|v| v.1).count();
             out["votes"] = json!({ "yes": yes, "no": g.votes.len() - yes, "verdict": g.verdict() });

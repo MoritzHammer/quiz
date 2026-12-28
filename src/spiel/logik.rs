@@ -282,6 +282,9 @@ pub struct Game {
     /// Der Moment, auf den der Countdown läuft. `None`, wenn er vorbei ist oder es keinen gibt.
     #[serde(default)]
     pub midnight: Option<i64>,
+    /// Was groß da steht, wenn er abgelaufen ist. Leer heißt „Frohes neues Jahr!“.
+    #[serde(default)]
+    pub wish: String,
     #[serde(default)]
     pub duel: Vec<Duelist>,
     #[serde(default)]
@@ -352,7 +355,7 @@ impl Game {
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
-            passed_by: None, paused: None, midnight: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
+            passed_by: None, paused: None, midnight: None, wish: String::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
             pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
     }
@@ -423,7 +426,7 @@ impl Game {
     }
 
     pub fn water(&self) -> bool {
-        self.phase == Phase::Rangliste && self.round().0.is_multiple_of(WATER_EVERY)
+        self.phase == Phase::Rangliste && !self.rules.dry && self.round().0.is_multiple_of(WATER_EVERY)
     }
 
     pub fn set_rules(&mut self, rules: Rules) -> AppResult<()> {

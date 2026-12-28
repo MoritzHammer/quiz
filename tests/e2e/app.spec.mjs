@@ -656,7 +656,7 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
       photo = true;
     }
     if (!table && await page.locator('.team-table').count()) {
-      await expect(page.getByRole('heading', { name: / trinkt 1 Schluck$|^Kein Team trinkt$/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: / (trinkt|trinken) einen Schluck$|^Kein Team trinkt$/ })).toBeVisible();
       await check(page, 'Teamstand'); await check(phones[0], 'Rangliste am Handy');
       table = true;
     }
@@ -915,4 +915,54 @@ test('Schlagzeilen: Foto hochladen, zwischen den Fragen Daumen hoch oder runter'
   await page.request.delete('/api/spiel');
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
+});
+
+test('Ohne Trinken und ein Countdown zu einem eigenen Moment', async ({ page, browser, baseURL }) => {
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const menu = async (name) => {
+    await page.getByRole('button', { name: 'Menü' }).click();
+    await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+  };
+  await menu('Einstellungen');
+  await page.getByLabel(/^Ohne Trinken/).check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await menu('Countdown einstellen');
+  await page.getByLabel('Wann').selectOption('eigen');
+  const at = new Date(Date.now() + 2 * 60_000);
+  await page.getByLabel('Tag und Uhrzeit').fill(new Date(at - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+  await page.getByLabel('Was dann groß da steht').fill('Alles Gute, Oma!');
+  expect(await designProblems(page)).toEqual([]);
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, code, 'Dora', errors);
+  // Kein Wort vom Trinken, weder beim Beitreten noch in den Regeln.
+  await expect(phone.getByText('Mit Alkohol')).toBeHidden();
+  await phone.locator('[data-help]').click();
+  await expect(phone.getByRole('dialog')).not.toContainText(/trink|Alkohol/i);
+  await phone.getByRole('button', { name: 'Alles klar' }).click();
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await expect(phone.getByRole('heading', { name: 'Du bist dabei, Dora' })).toBeVisible();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  // Weniger als drei Minuten vorher geht es sofort los.
+  await expect(page.locator('[data-clock]')).toHaveText(/^(1:\d\d|\d\d)$/);
+  await expect(phone.locator('[data-clock]')).toBeVisible();
+  await page.getByRole('button', { name: 'Weiterspielen' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Weiterspielen' }).click();
+  await menu('Regeln');
+  await expect(page.getByRole('dialog')).toContainText('kleine Aufgabe');
+  await expect(page.getByRole('dialog')).not.toContainText(/trink|Alkohol|Schluck/i);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await menu('Countdown einstellen');
+  await expect(page.getByLabel('Wann')).toHaveValue('aus');
+  await expect(page.getByLabel('Tag und Uhrzeit')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.request.delete('/api/spiel');
+  expect(errors).toEqual([]);
+  await phone.context().close();
 });

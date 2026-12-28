@@ -6,6 +6,7 @@ import { toast } from '/kit/js/ui.js';
 import { chip, picture, teamName } from './avatar.js';
 import { shrink } from './foto.js';
 import { countdown } from './live.js';
+import { either, partnerName } from './worte.js';
 import { here } from './platz.js';
 
 const waiting = (title, text) => html`<div class="stack center"><h1 class="section-title">${title}</h1><p class="body-copy">${text}</p></div>`;
@@ -20,7 +21,7 @@ export const groupViews = (root) => ({
     more: String(s.mates.length),
   }),
   partner: (s) => ({
-    page: () => (s.mate ? waiting(`Du und ${s.mate}`, 'Ihr seid Trinkpartner. Trinkt einer von euch, trinkt der andere mit.') : waiting('Trinkpartner', 'Diesmal trifft es zwei andere.')),
+    page: () => (s.mate ? waiting(`Du und ${s.mate}`, either('Ihr seid Trinkpartner. Trinkt einer von euch, trinkt der andere mit.', 'Ihr seid Partner. Hat einer von euch eine Aufgabe, bekommt der andere auch eine.')) : waiting(partnerName(), 'Diesmal trifft es zwei andere.')),
     after: (fresh) => { if (fresh && s.mate) haptic('press'); },
   }),
   wette: (s) => {

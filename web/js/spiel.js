@@ -4,15 +4,14 @@ import { $, html, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake } from '/mit/live.js';
+import { newYear } from './countdown.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
 import { quizName, showName } from '/mit/name.js';
 import { here, setCode } from '/mit/platz.js';
 import { flyer } from '/mit/reaktion.js';
-
-/** Der nächste Jahreswechsel, hier in der Zeitzone des Bildschirms. */
-const newYear = () => new Date(new Date().getFullYear() + 1, 0, 1).getTime();
+import { setDry } from '/mit/worte.js';
 
 const phase = ({ phase: now, players, written }) => {
   const people = `${players} dabei`;
@@ -69,6 +68,7 @@ function stage({ root, signal }, onGone) {
   const view = (s) => (s.paused ? pauseView(s) : phases[s.phase](s));
   const show = (s) => {
     state = s;
+    setDry(s.rules.dry);
     showName(s.name);
     // In der Lobby steht der Name groß oben, danach klein neben dem Menü.
     $('[data-name]', root).textContent = s.phase === 'lobby' ? '' : s.name;
@@ -92,7 +92,7 @@ function stage({ root, signal }, onGone) {
     const { step, paused } = state;
     if (paused) {
       const early = paused.until > serverNow() && !paused.trial;
-      if (early && !await confirmDialog({ title: 'Countdown abbrechen?', message: 'Dann zählt das Spiel nicht noch einmal bis Mitternacht herunter.', confirmLabel: 'Weiterspielen' })) return;
+      if (early && !await confirmDialog({ title: 'Countdown abbrechen?', message: 'Dann zählt das Spiel nicht noch einmal herunter.', confirmLabel: 'Weiterspielen' })) return;
       await api.post(here('/api/spiel/pause'), { on: false });
       return;
     }

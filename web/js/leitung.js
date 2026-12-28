@@ -5,7 +5,9 @@ import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
 import { chip } from '/mit/avatar.js';
 import { quizName } from '/mit/name.js';
 import { here } from '/mit/platz.js';
-import { duration, played, rulesList, sipsText } from './regeln.js';
+import { sipsText } from '/mit/worte.js';
+import { duration, played, rulesList } from './regeln.js';
+import { openCountdown } from './countdown.js';
 import { isLoud, setLoud } from './ton.js';
 
 const sips = [1, 2, 3, 4, 5].map((n) => [n, sipsText(n)]);
@@ -23,7 +25,8 @@ export function openMenu(state) {
     state.phase === 'lobby' && ['link', 'Link zum Mitspielen verschicken'],
     ['explain', 'Regeln'],
     ['players', 'Mitspieler'],
-    !state.paused && state.rules.midnight && ['trial', 'Countdown an Silvester ausprobieren'],
+    !state.paused && state.rules.midnight && ['trial', 'Countdown ausprobieren'],
+    state.phase !== 'ende' && ['countdown', 'Countdown einstellen'],
     ['cards', 'Karten bearbeiten'],
     ['all', 'Alle Quizze'],
   ].filter(Boolean);
@@ -37,6 +40,7 @@ export function openMenu(state) {
     pause: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true })),
     trial: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true, trial: true })),
     name: () => openName(state),
+    countdown: () => openCountdown(state, attempt),
     rules: () => openRules(state),
     categories: () => attempt(async () => pickCategories(await selectable(state.categories), 'Speichern', (titles) => api.put(here('/api/spiel/kategorien'), { categories: titles }))),
     sound: () => setLoud(!isLoud()),
@@ -100,6 +104,7 @@ export async function recapList(host, signal) {
 }
 
 const switches = [
+  ['dry', 'Ohne Trinken: Alle bekommen kleine Aufgaben statt Schlucken'],
   ['early', 'Fragen schon vor dem Abend schreiben: Wer den Link öffnet, legt gleich los'],
   ['vote', 'Die Gruppe urteilt, ob eine Strafe geschafft ist'],
   ['joker', 'Joker: Jeder darf einmal seine Strafe weitergeben'],
@@ -113,7 +118,6 @@ const switches = [
   ['partners', 'Trinkpartner: Zwei Ausgeloste trinken bis zur nächsten Kategorie zusammen'],
   ['reactions', 'Emojis vom Handy fliegen über den großen Bildschirm'],
   ['proofs', 'Beweisfotos bei Pflicht, am Ende eine Diashow'],
-  ['midnight', 'Countdown an Silvester, drei Minuten vor Mitternacht'],
 ];
 
 /** Kategorien des offenen Spiels und Karten, die seitdem dazugekommen sind. Gelöschte Karten fallen weg, wenn sie niemand braucht. */
@@ -170,7 +174,7 @@ function openRules(state) {
   const el = (key) => $(`#rule-${key}`, modal.el);
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries([['rounds', rules.rounds], ...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
+    const body = Object.fromEntries([['rounds', rules.rounds], ['midnight', rules.midnight], ...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
     if (await attempt(() => api.put(here('/api/spiel/regeln'), body))) modal.close();
   });
 }
