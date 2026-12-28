@@ -2,13 +2,19 @@
 .mit { max-width: 560px; }
 .main-shell { padding-bottom: calc(var(--space-7) + env(safe-area-inset-bottom)); }
 .wordmark { font-size: var(--text-lg); }
-[data-me] { font-size: var(--text-sm); }
+[data-me] { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+.my-picture { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); --face: 32px; }
 .center { align-items: center; text-align: center; }
 .big-face { --face: 112px; }
 
 .faces { display: grid; grid-template-columns: repeat(6, minmax(var(--tap), 1fr)); gap: var(--space-1); border: 0; }
 .faces button { display: grid; place-items: center; min-height: 52px; border: 2px solid transparent; border-radius: var(--radius-md); --face: 38px; }
 .faces button[aria-pressed="true"] { border-color: var(--ink); background: var(--surface); }
+
+/* Der Kreis zeigt, was vom Foto später zu sehen ist. */
+.crop { position: relative; width: min(100%, 320px); margin-inline: auto; border-radius: var(--radius-md); overflow: hidden; }
+.crop canvas { display: block; width: 100%; height: auto; cursor: grab; touch-action: none; }
+.crop::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px var(--paper); opacity: 0.7; pointer-events: none; }
 
 .code-input { max-width: 8em; text-transform: uppercase; font-weight: 700; letter-spacing: 0.2em; }
 .seg-group.is-wide { display: flex; }

@@ -1,6 +1,8 @@
 /* Gemeinsam für den großen Bildschirm und die Handys. Nur Tokens aus /kit/css/tokens.css. */
 .face { width: 1em; height: 1em; flex: none; font-size: var(--face, 32px); object-fit: cover; border-radius: 50%; overflow: visible; }
 svg.face { border-radius: 0; }
+/* Mit „visible“ schneiden neue Browser ein Foto nicht mehr rund zu. */
+img.face { overflow: hidden; }
 .face--red .face-head { fill: var(--red); }
 .face--blue .face-head { fill: var(--blue); }
 .face--green .face-head { fill: var(--green); }

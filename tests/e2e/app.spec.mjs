@@ -72,14 +72,37 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   for (const name of names) phones.push(await joinPhone(browser, baseURL, code, name, errors));
   await check(phones[0], 'Beitreten');
   await phones[0].locator('#photo').setInputFiles('../../web/icons/icon-192.png');
+  await expect(phones[0].getByRole('dialog', { name: 'Ausschnitt wählen' })).toBeVisible();
+  await check(phones[0], 'Zuschneiden');
+  const crop = phones[0].locator('.crop canvas');
+  const pixels = () => crop.evaluate((c) => c.toDataURL());
+  const whole = await pixels();
+  await phones[0].getByLabel('Zoom').fill('3');
+  const zoomed = await pixels();
+  expect(zoomed).not.toBe(whole);
+  await crop.hover();
+  await phones[0].mouse.down();
+  await phones[0].mouse.move(60, 300);
+  await phones[0].mouse.up();
+  expect(await pixels()).not.toBe(zoomed);
+  await phones[0].getByRole('button', { name: 'Übernehmen' }).click();
   await expect(phones[0].getByRole('button', { name: 'Anderes Foto' })).toBeVisible();
   for (const [i, phone] of phones.entries()) {
     await phone.getByRole('button', { name: 'Mitspielen' }).click();
     await expect(phone.getByRole('heading', { name: `Du bist dabei, ${names[i]}` })).toBeVisible();
   }
   await expect(page.getByText('3 dabei')).toBeVisible();
-  await expect(page.locator('.people img.face')).toHaveJSProperty('naturalWidth', 360);
+  await expect(page.locator('.people img.face').first()).toHaveJSProperty('naturalWidth', 360);
   await phones[2].getByRole('heading', { name: 'Du bist dabei, Cem' }).waitFor();
+  // Das Bild lässt sich auch später noch ändern.
+  await phones[1].getByRole('button', { name: 'Bild ändern', exact: true }).click();
+  await check(phones[1], 'Bild ändern');
+  await phones[1].getByRole('dialog').getByRole('button', { name: 'Blauer Kreis, zwinkert' }).click();
+  await expect(phones[1].locator('.big-face .face--blue')).toBeVisible();
+  await phones[1].getByRole('button', { name: 'Dein Bild ändern' }).click();
+  await phones[1].getByRole('dialog').locator('input[type=file]').setInputFiles('../../web/icons/icon-192.png');
+  await phones[1].getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(phones[1].locator('.big-face img')).toBeVisible();
   // Anderes Gerät, während das alte noch verbunden ist: Cem steigt mit einem anderen Handy wieder ein.
   const old = phones[2];
   phones[2] = await joinPhone(browser, baseURL, code, 'egal', errors);

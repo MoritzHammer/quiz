@@ -4,9 +4,9 @@ import { $, html, render } from '/kit/js/dom.js';
 import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
-import { avatar, AVATARS, chip, picture, shape, teamName } from './avatar.js';
+import { AVATARS, chip, picture, shape, teamName } from './avatar.js';
+import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
 import { duelView } from './duell.js';
-import { shrink } from './foto.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
 import { ballot, pollResult } from './abstimmung.js';
 import { reactionBar } from './reaktion.js';
@@ -16,6 +16,7 @@ import { forgetDrafts, writingView } from './schreiben.js';
 initTheme();
 const root = $('#view-root');
 let paint = painter(root);
+const paintMe = badge($('[data-me]'));
 let stop = null;
 
 /** Ein Druck, eine Anfrage: Der Knopf bleibt bis zur Antwort gesperrt. */
@@ -49,7 +50,7 @@ async function showSeats(code) {
 function joinView() {
   stop?.abort();
   paint = painter(root);
-  render($('[data-me]'), html``);
+  paintMe(html``);
   for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react]')) el.hidden = true;
   const code = location.hash.slice(1).replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase();
   let face = Math.floor(Math.random() * AVATARS.length);
@@ -63,7 +64,7 @@ function joinView() {
       <div data-seats></div>
       <div class="field"><label for="name">Dein Name</label><input class="input" id="name" required maxlength="16" autocomplete="given-name"></div>
       <fieldset class="field"><legend>Dein Bild</legend>
-        <div class="faces">${AVATARS.map((label, i) => html`<button type="button" data-face="${i}" aria-label="${label}" title="${label}" aria-pressed="${i === face}">${avatar(i)}</button>`)}</div>
+        ${faceButtons(face)}
         <div class="row" data-photo></div>
       </fieldset>
       <input type="file" accept="image/*" id="photo" hidden>
@@ -89,14 +90,11 @@ function joinView() {
     if (btn?.matches('[data-pick]')) $('#photo', root).click();
   });
   $('#photo', root).addEventListener('change', async (e) => {
-    const [file] = e.target.files;
-    if (!file) return;
-    try {
-      const blob = await shrink(file, { size: 400, square: true });
-      photo = { blob, url: await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); }) };
-      pressed('[data-face]', () => false);
-      drawPhoto();
-    } catch (err) { toast(err.message, { kind: 'error' }); }
+    const blob = await pickedPhoto(e.target);
+    if (!blob) return;
+    photo = { blob, url: await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); }) };
+    pressed('[data-face]', () => false);
+    drawPhoto();
   });
   $('form', root).addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -166,8 +164,8 @@ const glass = (me) => (me.task_now ? html`<p class="dare-text">${me.task_now}</p
 const views = {
   ...groupViews(root),
   lobby: (s) => ({
-    page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Du bist dabei, ${s.me.name}</h1><p class="body-copy">Gleich denkst du dir Fragen und Strafen aus. Es geht los, sobald alle da sind.</p></div>`,
-    more: s.me.image,
+    page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Du bist dabei, ${s.me.name}</h1><p class="body-copy">Gleich denkst du dir Fragen und Strafen aus. Es geht los, sobald alle da sind.</p><button type="button" class="btn" data-picture>Bild ändern</button></div>`,
+    more: s.me.image ?? s.me.avatar,
   }),
   erklaerung: () => ({ page: () => waiting('Kurz zuhören', 'Auf dem großen Bildschirm steht, wie es geht.') }),
   kategorie: (s) => ({ page: () => waiting(s.category, 'Neue Kategorie. Schau auf den großen Bildschirm.') }),
@@ -274,6 +272,7 @@ root.addEventListener('click', (e) => {
   if (btn.matches('[data-done]')) send(btn, () => api.post('/mit/api/erledigt', { step }));
 });
 
+document.addEventListener('click', (e) => { if (state && e.target.closest('[data-picture]')) openPicture(state.me, send); });
 root.addEventListener('change', (e) => { if (e.target.matches('[data-proof]')) sendProof(e.target, state.step); });
 
 const bar = $('[data-react]');
@@ -293,7 +292,7 @@ function headlines(s) {
 function show(s) {
   const moved = state?.step !== s.step;
   state = s;
-  render($('[data-me]'), html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong>`);
+  paintMe(html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong><button type="button" class="my-picture" data-picture aria-label="Dein Bild ändern" title="Dein Bild ändern">${picture(s.me)}</button>`);
   headlines(s);
   if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
   const { page, parts, after, more = '' } = s.paused ? pauseView(s) : views[s.phase](s);

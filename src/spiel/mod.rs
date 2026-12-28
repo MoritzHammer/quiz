@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use anyhow::Context;
 use axum::{
     http::{HeaderName, HeaderValue},
     response::{
@@ -64,11 +65,9 @@ impl Spiele {
         let images = Images::new(&kit.config, "bilder")?;
         let mut games = HashMap::new();
         for (state, touched) in rows {
-            match serde_json::from_str::<Game>(&state) {
-                Ok(game) => { games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty: false, touched }); }
-                // Nach einem Update mit anderem Aufbau: lieber ohne das alte Spiel starten als gar nicht.
-                Err(err) => tracing::warn!(%err, "saved game is unreadable, ignored"),
-            }
+            // Lieber gar nicht starten als ohne das Spiel: Sonst löscht die Nacht seine Fotos, und ein neues Spiel überschreibt es.
+            let game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
+            games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty: false, touched });
         }
         Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
     }

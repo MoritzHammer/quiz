@@ -134,6 +134,11 @@ async fn profilbild_nur_als_bild_und_nur_aus_laufenden_spielen() {
     assert_eq!((status, &photo["image"]), (200, &json!(spiele.pictures().into_iter().next())));
     assert_eq!(upload("image/png", png).await, 204);
     let id = spiele.pictures().into_iter().next().unwrap();
+    let image = || spiele.read(&code, |g| Some((g.players[0].avatar, g.players[0].image.clone()))).unwrap();
+    assert_eq!(image().1.as_deref(), Some(id.as_str()));
+    let face = Request::builder().method("POST").uri("/mit/api/avatar").header(header::COOKIE, &phone.cookie).header(header::CONTENT_TYPE, "application/json").body(Body::from(r#"{"avatar":16}"#)).unwrap();
+    assert_eq!(send(&app, face, "203.0.113.9").await.0, 204);
+    assert_eq!(image(), (4, None), "ein Gesicht ersetzt das Foto");
     let guests = crate::guests_only(&kit, &spiele);
     assert_eq!(raw(&guests, "", "GET", &format!("/mit/bild/{id}"), None).await.0, 200);
     // Am Anschluss für Gäste gibt es keine Verwaltung, auch nicht für Angemeldete.
@@ -208,4 +213,47 @@ async fn rueckblick_mit_link_ohne_anmeldung_und_nur_vom_besitzer_loeschbar() {
     assert_eq!(call(&app, "alice", "GET", "/api/rueckblicke", None).await.1[0]["players"], json!(1));
     assert_eq!(call(&app, "alice", "DELETE", &mine, None).await.0, 204);
     assert_eq!(raw(&app, "", "GET", &path, None).await.0, 404);
+}
+
+/// Steht alles aus `old` auch in `new`? Neue Felder dürfen dazukommen.
+fn missing(old: &Value, new: &Value, path: &str) -> Vec<String> {
+    match (old, new) {
+        (Value::Object(a), Value::Object(b)) => a.iter().flat_map(|(k, v)| missing(v, b.get(k).unwrap_or(&Value::Null), &format!("{path}.{k}"))).collect(),
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => a.iter().zip(b).enumerate().flat_map(|(i, (x, y))| missing(x, y, &format!("{path}[{i}]"))).collect(),
+        _ if old == new => vec![],
+        _ => vec![format!("{path}: {old} wurde {new}")],
+    }
+}
+
+/// Echte Spielstände früherer Versionen. Ein Update darf nichts davon verlieren, auch keine geschriebene Frage.
+#[tokio::test]
+async fn alte_spielstaende_bleiben_vollstaendig() {
+    for (name, dir, state) in [
+        ("0.1.2-schreiben", "stand-schreiben", include_str!("../../tests/staende/0.1.2-schreiben.json")),
+        ("0.1.2-frage", "stand-frage", include_str!("../../tests/staende/0.1.2-frage.json")),
+    ] {
+        let (kit, app, _, _) = crate::build(config(dir)).await.unwrap();
+        call(&app, "alice", "GET", "/api/me", None).await;
+        sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, ? FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
+        let spiele = Spiele::load(kit.clone()).await.unwrap();
+        let old: Value = serde_json::from_str(state).unwrap();
+        let code = old["code"].as_str().unwrap();
+        // Einmal ändern und speichern, wie es nach dem Update passiert.
+        spiele.change(code, |_| Ok(())).unwrap();
+        spiele.tick(0).await.unwrap();
+        let (saved,): (String,) = sqlx::query_as("SELECT state FROM games").fetch_one(&kit.db).await.unwrap();
+        assert_eq!(missing(&old, &serde_json::from_str(&saved).unwrap(), name), Vec::<String>::new());
+        assert!(saved.contains("Anna fragt mit Foto") && saved.contains("Ben lässt abstimmen") && saved.contains("Cem Pflicht"), "{name}");
+        assert_eq!(spiele.pictures().len(), 1, "das Foto bleibt in Gebrauch");
+    }
+}
+
+#[tokio::test]
+async fn unlesbarer_spielstand_haelt_den_start_an() {
+    let (kit, app, _, _) = crate::build(config("unlesbar")).await.unwrap();
+    call(&app, "alice", "GET", "/api/me", None).await;
+    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, '{}', 0 FROM users").execute(&kit.db).await.unwrap();
+    assert!(Spiele::load(kit.clone()).await.is_err());
+    let (left,): (i64,) = sqlx::query_as("SELECT count(*) FROM games").fetch_one(&kit.db).await.unwrap();
+    assert_eq!(left, 1);
 }

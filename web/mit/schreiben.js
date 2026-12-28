@@ -3,6 +3,16 @@ import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { shrink } from './foto.js';
 
+const sips = (n) => (n === 1 ? 'einen Schluck' : `${n} Schlucke`);
+/** Wen eine Frage mit vier Antworten trifft, passend zu den Einstellungen. Der Autor setzt immer aus. */
+function whoDrinks({ losers, sips: big, rest_sips: small }) {
+  const dare = `Wahrheit oder Pflicht. Wer kneift, trinkt ${sips(big)}`;
+  if (losers >= 20) return `Alle, die falsch raten, bekommen ${dare}. Du setzt aus.`;
+  if (!losers) return small ? `Alle, die falsch raten, trinken ${sips(small)}. Du setzt aus.` : 'Diesmal trinkt niemand. Du setzt aus.';
+  const drawn = losers === 1 ? 'wird eine Person ausgelost und bekommt' : `werden bis zu ${losers} ausgelost und bekommen`;
+  return `Von allen, die falsch raten, ${drawn} ${dare}.${small ? ` Die übrigen trinken ${sips(small)}.` : ''} Du setzt aus.`;
+}
+
 const KEY = 'quiz_entwurf';
 const PENALTIES = 'strafen';
 let open = null; // Nummer der Kategorie, 'strafen' oder null für die Übersicht
@@ -36,6 +46,7 @@ function draw(root, s, send) {
       <ul class="list">${list.map((i) => html`<li><button type="button" class="list-row" data-open="${i}">
         <span class="grow list-row-title">${i === PENALTIES ? 'Wahrheit und Pflicht' : s.tasks[i].category}</span>
         <span class="badge ${isDone(s, i) ? 'badge--done' : ''}">${isDone(s, i) ? 'Fertig' : 'Offen'}</span></button></li>`)}</ul>
+      <button type="button" class="btn is-big" data-picture>Dein Bild ändern</button>
     </div>`);
     $('.list', root).addEventListener('click', (e) => {
       const value = e.target.closest('[data-open]')?.dataset.open;
@@ -71,6 +82,8 @@ function draw(root, s, send) {
       <input type="file" accept="image/*" id="question-photo" hidden>
       <div class="stack stack--tight" data-photo></div>
       ${kinds.length > 1 ? html`<div class="seg-group is-wide" role="group" aria-label="Art der Frage">${kinds.map(([key, label]) => html`<button type="button" data-kind="${key}">${label}</button>`)}</div>` : ''}
+      <p class="body-copy" data-when="wahl">${whoDrinks(s.rules)}</p>
+      <p class="body-copy" data-when="zahl">Alle schätzen. Wer am weitesten daneben liegt, trinkt ${sips(s.rules.sips)}. Wer am nächsten dran ist, bekommt die meisten Punkte. Du setzt aus.</p>
       <fieldset class="field" data-when="wahl"><legend>Vier Antworten, markiere die richtige</legend>
         <div class="stack stack--tight">${(q.options.length ? q.options : ['', '', '', '']).map((o, i) => html`<div class="write-option">
           <label class="radio-box"><input type="radio" name="correct" value="${i}" ${q.correct === i ? html`checked` : ''} aria-label="Antwort ${i + 1} ist richtig"></label>
@@ -79,7 +92,7 @@ function draw(root, s, send) {
       <fieldset class="field" data-when="zahl"><legend>Die richtige Zahl</legend>
         <div class="number-row"><input class="input" id="number" type="number" step="1" required autocomplete="off" aria-label="Zahl" placeholder="42" value="${q.number?.value}"><input class="input" id="unit" maxlength="20" autocomplete="off" aria-label="Einheit, zum Beispiel Kilometer" placeholder="Einheit, z. B. Kilometer" value="${q.number?.unit}"></div>
       </fieldset>
-      <p class="body-copy" data-when="stimmen">Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert Punkte.</p>
+      <p class="body-copy" data-when="stimmen">Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt ${sips(s.rules.sips)} und kassiert Punkte. Du stimmst mit ab.</p>
       <button class="btn btn--primary is-big">Speichern</button>
       <button type="button" class="btn is-big" data-back>Übersicht</button>
     </form></div>`);

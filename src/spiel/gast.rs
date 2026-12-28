@@ -18,7 +18,7 @@ use bauhaus_kit::{limit::{client_ip, Limit}, AppError, AppResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Draft, Game, Penalty, Phase, Player, STAKES}, new_token, now, Spiele};
+use super::{logik::{Draft, Game, Penalty, Phase, Player, AVATARS, STAKES}, new_token, now, Spiele};
 
 const COOKIE: &str = "quiz_mit";
 // Auf der Party hängen alle im selben WLAN und haben damit dieselbe Adresse: Die Grenzen gelten für 20 Handys zusammen.
@@ -35,6 +35,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/", get(page))
         .route("/mit/api/ich", get(me))
         .route("/mit/api/beitreten", post(join))
+        .route("/mit/api/avatar", post(change_avatar))
         .route("/mit/api/plaetze", get(seats))
         .route("/mit/api/zurueck", post(come_back))
         .route("/mit/api/live", get(live))
@@ -189,6 +190,23 @@ async fn upload(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -
     let image = store(&spiele, &headers, body).await?;
     spiele.change(&code, |g| {
         g.by_token_mut(&token).ok_or(AppError::NotFound)?.image = Some(image);
+        Ok(())
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Face {
+    avatar: u8,
+}
+
+/// Anderes Gesicht. Es ersetzt auch ein eigenes Foto.
+async fn change_avatar(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Face>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.change(&code, |g| {
+        let player = g.by_token_mut(&token).ok_or(AppError::NotFound)?;
+        player.avatar = input.avatar % AVATARS;
+        player.image = None;
         Ok(())
     })?;
     Ok(StatusCode::NO_CONTENT)
@@ -377,6 +395,7 @@ fn view(g: &Game, p: &Player) -> Value {
     if g.is_writing() {
         out["estimates"] = json!(g.rules.estimates);
         out["polls"] = json!(g.rules.polls);
+        out["rules"] = json!({ "losers": g.rules.losers, "sips": g.rules.sips, "rest_sips": g.rules.rest_sips });
         out["early"] = json!(g.phase == Phase::Lobby);
         out["tasks"] = p.tasks.iter().map(|t| {
             let c = &g.categories[t.category];
