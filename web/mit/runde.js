@@ -6,6 +6,7 @@ import { toast } from '/kit/js/ui.js';
 import { chip, picture, teamName } from './avatar.js';
 import { shrink } from './foto.js';
 import { countdown } from './live.js';
+import { here } from './platz.js';
 
 const waiting = (title, text) => html`<div class="stack center"><h1 class="section-title">${title}</h1><p class="body-copy">${text}</p></div>`;
 
@@ -53,7 +54,7 @@ export async function sendProof(input, step) {
   label.disabled = true;
   label.textContent = 'Wird geschickt …';
   try {
-    await api.post(`/mit/api/beweis/${step}`, await shrink(file, { size: 1600 }));
+    await api.post(here(`/mit/api/beweis/${step}`), await shrink(file, { size: 1600 }));
     label.textContent = 'Foto ist da';
     haptic('success');
   } catch (err) {

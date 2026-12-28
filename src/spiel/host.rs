@@ -12,7 +12,7 @@ use qrcode::{render::svg, QrCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, Spiele};
+use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, platz::Own, Spiele};
 use crate::karten;
 
 pub fn routes(spiele: Spiele) -> Router {
@@ -31,9 +31,11 @@ pub fn routes(spiele: Spiele) -> Router {
         .with_state(spiele)
 }
 
+/// Alle Quizze des Nutzers. `game` steht nur da, wenn es genau eines ist: Dann geht es ohne Umweg dorthin.
 async fn current(State(spiele): State<Spiele>, user: CurrentUser) -> Json<Value> {
-    let game = spiele.code_of(user.id).and_then(|c| spiele.read(&c, |g| Some(json!({ "code": g.code, "name": g.name, "phase": g.phase, "players": g.players.len() }))));
-    Json(json!({ "game": game }))
+    let about = |g: &Game| Some(json!({ "code": g.code, "name": g.name, "phase": g.phase, "players": g.players.len(), "written": g.players.iter().filter(|p| p.is_ready()).count() }));
+    let games: Vec<Value> = spiele.codes_of(user.id).iter().filter_map(|c| spiele.read(c, about)).collect();
+    Json(json!({ "game": games.first().filter(|_| games.len() == 1), "games": games }))
 }
 
 #[derive(Default, Deserialize)]
@@ -47,8 +49,7 @@ struct Create {
     categories: Option<Vec<String>>,
 }
 
-/// Ein laufendes Spiel muss man erst beenden, damit es niemand aus Versehen ersetzt.
-async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<StatusCode> {
+async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<Json<Value>> {
     let (categories, last, dares) = karten::for_game(&spiele.kit, &user).await?;
     if categories.is_empty() {
         return Err(AppError::bad("Es gibt keine Kategorien. Leg unter Karten mindestens eine an."));
@@ -58,22 +59,18 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     game.rename(&input.name)?;
     game.midnight = input.midnight;
     game.choose_categories(chosen)?;
-    spiele.insert(user.id, |code| {
+    let code = spiele.insert(user.id, |code| {
         game.code = code;
         game
     })?;
     if input.categories.is_some() {
         karten::remember(&spiele.kit, &user, chosen).await?;
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(json!({ "code": code })))
 }
 
-fn own(spiele: &Spiele, user: &CurrentUser) -> AppResult<String> {
-    spiele.code_of(user.id).ok_or(AppError::NotFound)
-}
-
-async fn rules(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Rules>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.set_rules(input))?;
+async fn rules(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Rules>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.set_rules(input))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -82,8 +79,8 @@ struct Name {
     name: String,
 }
 
-async fn rename(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Name>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.rename(&input.name))?;
+async fn rename(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Name>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.rename(&input.name))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -92,10 +89,10 @@ struct Chosen {
     categories: Vec<String>,
 }
 
-async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
+async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Own(code): Own, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
     // Seit dem Eröffnen können Karten dazugekommen sein, auch über den geheimen Link.
     let (cards, ..) = karten::for_game(&spiele.kit, &user).await?;
-    spiele.change(&own(&spiele, &user)?, |g| {
+    spiele.change(&code, |g| {
         g.add_categories(cards);
         g.choose_categories(&input.categories)
     })?;
@@ -108,8 +105,8 @@ struct Next {
     step: u32,
 }
 
-async fn next(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Next>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.next(input.step, now()))?;
+async fn next(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Next>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.next(input.step, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -120,13 +117,13 @@ struct Choose {
 }
 
 /// Für alle, deren Handy gerade nicht mitspielt: Die Wahl geht auch am großen Bildschirm.
-async fn choose(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Choose>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.choose(input.step, input.kind))?;
+async fn choose(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Choose>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.choose(input.step, input.kind))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn kick(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.kick(id, now()))?;
+async fn kick(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u32>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.kick(id, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -138,8 +135,8 @@ struct PauseInput {
     trial: bool,
 }
 
-async fn pause(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<PauseInput>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| {
+async fn pause(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<PauseInput>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| {
         if input.on { g.pause(input.trial, now()) } else { g.resume(now()) }
         Ok(())
     })?;
@@ -147,14 +144,14 @@ async fn pause(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Jso
 }
 
 /// Handy leer oder verloren: Der Platz wird frei, damit ein anderes Handy damit weiterspielen kann.
-async fn release(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
+async fn release(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u32>) -> AppResult<StatusCode> {
     let token = new_token()?;
-    spiele.change(&own(&spiele, &user)?, |g| g.release(id, token))?;
+    spiele.change(&code, |g| g.release(id, token))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn end(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<StatusCode> {
-    spiele.remove(user.id).await?;
+async fn end(State(spiele): State<Spiele>, Own(code): Own) -> AppResult<StatusCode> {
+    spiele.remove(&code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -168,16 +165,17 @@ pub(super) fn base_url(config: &KitConfig, headers: &HeaderMap) -> String {
     format!("{proto}://{host}")
 }
 
-async fn qr(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMap) -> AppResult<Response> {
-    let url = format!("{}/mit#{}", base_url(&spiele.kit.config, &headers), own(&spiele, &user)?);
-    let code = QrCode::new(url.as_bytes()).map_err(|e| anyhow::anyhow!("QR-Code: {e}"))?;
-    let image = code.render::<svg::Color>().min_dimensions(400, 400).dark_color(svg::Color("#111111")).light_color(svg::Color("#ffffff")).build();
+async fn qr(State(spiele): State<Spiele>, Own(code): Own, headers: HeaderMap) -> AppResult<Response> {
+    let url = format!("{}/mit#{}", base_url(&spiele.kit.config, &headers), code);
+    let qr = QrCode::new(url.as_bytes()).map_err(|e| anyhow::anyhow!("QR-Code: {e}"))?;
+    let image = qr.render::<svg::Color>().min_dimensions(400, 400).dark_color(svg::Color("#111111")).light_color(svg::Color("#ffffff")).build();
     Ok(([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "no-store")], image).into_response())
 }
 
-async fn live(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMap) -> Response {
+async fn live(State(spiele): State<Spiele>, own: Result<Own, AppError>, headers: HeaderMap) -> Response {
     let link = format!("{}/mit", base_url(&spiele.kit.config, &headers));
-    let code = spiele.code_of(user.id).unwrap_or_default();
+    // Ein beendetes Spiel ist kein Fehler: Der Bildschirm bekommt dann das Ereignis `weg`.
+    let code = own.map(|o| o.0).unwrap_or_default();
     spiele.live(code, None, move |g| Some(view(g, &link)))
 }
 

@@ -4,6 +4,7 @@ import { $, html, render } from '/kit/js/dom.js';
 import { openModal, toast } from '/kit/js/ui.js';
 import { avatar, AVATARS } from './avatar.js';
 import { shrink } from './foto.js';
+import { here } from './platz.js';
 
 const SIZE = 400;
 const MAX_ZOOM = 5;
@@ -89,11 +90,11 @@ export function openPicture(me, send) {
   modal.el.addEventListener('click', async (e) => {
     const btn = e.target.closest('button');
     if (btn?.matches('[data-pick]')) input.click();
-    if (btn?.dataset.face && await send(btn, () => api.post('/mit/api/avatar', { avatar: Number(btn.dataset.face) }))) modal.close();
+    if (btn?.dataset.face && await send(btn, () => api.post(here('/mit/api/avatar'), { avatar: Number(btn.dataset.face) }))) modal.close();
   });
   input.addEventListener('change', async () => {
     const blob = await pickedPhoto(input);
-    if (blob && await send($('[data-pick]', modal.el), () => api.post('/mit/api/bild', blob))) modal.close();
+    if (blob && await send($('[data-pick]', modal.el), () => api.post(here('/mit/api/bild'), blob))) modal.close();
   });
 }
 

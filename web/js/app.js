@@ -20,7 +20,7 @@ initBackground();
 mountUserPill();
 
 // Oben links steht der Name des offenen Spiels, auch auf den anderen Seiten.
-api.get('/api/spiel').then(({ game }) => showName(game?.name)).catch(() => {});
+api.get('/api/spiel').then(({ game }) => { if (game) showName(game.name); }).catch(() => {});
 
 const pages = [
   { path: '/', tab: 'start', title: 'Spiel', view: gameView },

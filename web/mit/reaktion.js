@@ -2,6 +2,7 @@
 import { api } from '/kit/js/api.js';
 import { html, render } from '/kit/js/dom.js';
 import { haptic } from '/kit/js/touch.js';
+import { here } from './platz.js';
 
 /** Die Reihenfolge kennt auch der Server, siehe zuschauer.rs. */
 const EMOJIS = [['😂', 'Lachen'], ['🔥', 'Feuer'], ['👏', 'Applaus'], ['😱', 'Schock'], ['🍻', 'Prost'], ['❤️', 'Herz']];
@@ -19,7 +20,7 @@ export function reactionBar(el) {
     if (emoji === undefined || Date.now() - last < COOLDOWN) return;
     last = Date.now();
     haptic('press');
-    api.post('/mit/api/reaktion', { emoji: Number(emoji) }).catch(() => {});
+    api.post(here('/mit/api/reaktion'), { emoji: Number(emoji) }).catch(() => {});
   });
 }
 

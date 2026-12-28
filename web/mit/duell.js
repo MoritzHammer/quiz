@@ -2,6 +2,7 @@
 import { api } from '/kit/js/api.js';
 import { $, html } from '/kit/js/dom.js';
 import { countdown, serverNow } from './live.js';
+import { here } from './platz.js';
 
 export const duelView = (s, root) => ({
   page: () => html`<div class="stack center"><div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>
@@ -30,7 +31,7 @@ function run(root, s) {
     if (taps !== sent) {
       const now = taps;
       // Geht eine Meldung verloren, trägt die nächste den ganzen Stand.
-      api.post('/mit/api/duell', { step: s.step, taps: now }).then(() => { sent = now; }).catch(() => {});
+      api.post(here('/mit/api/duell'), { step: s.step, taps: now }).then(() => { sent = now; }).catch(() => {});
     }
     if (!btn.isConnected || (over && taps === sent)) clearInterval(timer);
   }, 300);

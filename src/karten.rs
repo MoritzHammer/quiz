@@ -290,7 +290,7 @@ mod tests {
         let old: Vec<(String, String)> = sqlx::query_as("SELECT title, hint FROM cards WHERE title IN ('Unser Jahr 2026', 'So fing alles an', 'Verborgene Talente') ORDER BY id").fetch_all(&kit.db).await.unwrap();
         let categories: Vec<_> = old.iter().map(|(title, hint)| json!({ "title": title, "hint": hint })).collect();
         let state = json!({ "phase": "lobby", "code": "ABCD", "next_id": 4294967295u32, "categories": categories, "players": [{ "tasks": [{ "category": 1, "question": { "title": "Schon da" } }, { "category": 0, "question": null }] }] });
-        sqlx::query("INSERT INTO games (user_id, state, updated_at) VALUES (1, ?, 5)").bind(state.to_string()).execute(&kit.db).await.unwrap();
+        sqlx::query("INSERT INTO games (code, user_id, state, updated_at) VALUES ('ABCD', 1, ?, 5)").bind(state.to_string()).execute(&kit.db).await.unwrap();
         sqlx::raw_sql(include_str!("../migrations/0004_wuerze.sql")).execute(&kit.db).await.unwrap();
 
         let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;

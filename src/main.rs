@@ -35,7 +35,7 @@ async fn build(config: KitConfig) -> anyhow::Result<(Kit, Router, Nightly, Spiel
         .merge(nightly.routes())
         .merge(delete_account_routes(kit.clone(), move |_, user| {
             let spiele = leaving.clone();
-            async move { spiele.remove(user.id).await }
+            async move { spiele.remove_all(user.id).await }
         }))
         .merge(account_routes(kit.clone(), env!("CARGO_PKG_VERSION")));
     // Die Mitspieler liegen neben `/api`: ohne Anmeldung, mit eigenem Schlüssel, siehe `spiel/gast.rs`.

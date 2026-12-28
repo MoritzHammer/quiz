@@ -353,7 +353,7 @@ designTests(test, expect, ['#/', '#/karten', '#/karten?art=pflicht', '#/suche', 
 test('Kurz vor Mitternacht hält das Spiel an und zählt herunter', async ({ page }) => {
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');
-  expect((await page.request.post('/api/spiel', { data: { midnight: Date.now() + 6000 } })).status()).toBe(204);
+  expect((await page.request.post('/api/spiel', { data: { midnight: Date.now() + 6000 } })).ok()).toBe(true);
   await page.goto('/#/');
   await expect(page.getByRole('timer')).toHaveText(/^[1-6]$/);
   await expect(page.getByText('Frohes neues Jahr!')).toBeVisible({ timeout: 10_000 });
@@ -755,6 +755,51 @@ test('Jedes Quiz hat seinen Namen, am Bildschirm und am Handy', async ({ page, b
   await page.goto('/#/karten');
   await page.reload();
   await expect(mark).toHaveText(long);
+  expect(errors).toEqual([]);
+  await page.request.delete('/api/spiel');
+});
+
+test('Zwei Quizze gleichzeitig, ein Handy sitzt in beiden', async ({ page, browser, baseURL }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  const codes = [];
+  for (const name of ['Party', 'Probe']) {
+    const { code } = await (await page.request.post('/api/spiel', { data: { name } })).json();
+    await page.request.put(`/api/spiel/regeln?code=${code}`, { data: { per_player: 1, rounds: 1, early: true } });
+    codes.push(code);
+  }
+  await page.goto('/#/');
+  await expect(page.getByRole('heading', { name: 'Deine Quizze' })).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('link', { name: /Party/ }).click();
+  await expect(page.locator('.stage-code')).toHaveText(codes[0]);
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, codes[0], 'Dora', errors);
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await ownQuestion(phone);
+  await phone.getByLabel('Deine Frage').fill('Entwurf für die Party');
+  await expect(page.getByText('1 dabei, 0 mit dem Schreiben fertig')).toBeVisible();
+  // Anderer QR-Code, anderes Quiz. Der Platz und der Entwurf im ersten bleiben.
+  await phone.goto(`/mit#${codes[1]}`);
+  await expect(phone.locator('.wordmark')).toHaveText('Probe');
+  await phone.getByLabel('Dein Name').fill('Test');
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await writeAll(phone, 'Test', 1);
+  await phone.goto(`/mit#${codes[0]}`);
+  await expect(phone.locator('.wordmark')).toHaveText('Party');
+  await expect(phone.getByLabel('Deine Frage')).toHaveValue('Entwurf für die Party');
+  // Die Probe beenden, die Party läuft weiter.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Alle Quizze' }).click();
+  await page.getByRole('link', { name: /Probe.*1 dabei, 1 mit dem Schreiben fertig/ }).click();
+  await expect(page.locator('.stage-code')).toHaveText(codes[1]);
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Spiel beenden' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Spiel beenden' }).click();
+  await expect(page.getByRole('link', { name: /Party/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Probe/ })).toHaveCount(0);
+  await page.goto('/#/');
+  await expect(page.locator('.stage-code')).toHaveText(codes[0]);
   expect(errors).toEqual([]);
   await page.request.delete('/api/spiel');
 });

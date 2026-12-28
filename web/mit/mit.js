@@ -14,6 +14,7 @@ import { showName } from './name.js';
 import { reactionBar } from './reaktion.js';
 import { betResult, groupViews, proofButton, sendProof } from './runde.js';
 import { forgetDrafts, writingView } from './schreiben.js';
+import { here, setCode } from './platz.js';
 
 initTheme();
 const root = $('#view-root');
@@ -45,7 +46,7 @@ async function showSeats(code) {
     const seat = seats.find((p) => p.id === Number(btn.dataset.seat));
     const message = seat.online ? 'Dieser Name ist gerade an einem anderen Gerät verbunden. Machst du hier weiter, fliegt das andere raus.' : 'Dann spielst du hier mit deinen Fragen und Punkten weiter.';
     if (!await confirmDialog({ title: `Bist du ${seat.name}?`, message, confirmLabel: 'Ja, weiterspielen' })) return;
-    if (await send(btn, () => api.post('/mit/api/zurueck', { code, id: seat.id, replace: true }))) play();
+    if (await send(btn, () => api.post('/mit/api/zurueck', { code, id: seat.id, replace: true }))) play(code.trim().toUpperCase());
   };
 }
 
@@ -108,10 +109,11 @@ function joinView() {
     e.preventDefault();
     const joined = await send(e.submitter, () => api.post('/mit/api/beitreten', { code: typed(), name: $('#name', root).value, avatar: face, alcohol }));
     if (!joined) return;
+    setCode(typed().trim().toUpperCase());
     forgetDrafts();
     // Klappt nur das Foto nicht, spielt man mit dem Avatar.
-    if (photo) await api.post('/mit/api/bild', photo.blob).catch((err) => toast(err.message, { kind: 'error' }));
-    play();
+    if (photo) await api.post(here('/mit/api/bild'), photo.blob).catch((err) => toast(err.message, { kind: 'error' }));
+    play(typed().trim().toUpperCase());
   });
 }
 
@@ -251,7 +253,7 @@ root.addEventListener('submit', (e) => {
   if (!e.target.matches('[data-guess]')) return;
   e.preventDefault();
   const { step } = state;
-  send(e.submitter, () => api.post('/mit/api/antwort', { step, value: Number($('#guess', root).value) }));
+  send(e.submitter, () => api.post(here('/mit/api/antwort'), { step, value: Number($('#guess', root).value) }));
 });
 
 let ruleTimer = null;
@@ -271,14 +273,14 @@ root.addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn || !state) return;
   const { step } = state;
-  if (btn.dataset.answer) send(btn, () => api.post('/mit/api/antwort', { step, value: Number(btn.dataset.answer) }));
-  if (btn.dataset.choose) send(btn, () => api.post('/mit/api/strafe', { step, kind: btn.dataset.choose }));
-  if (btn.dataset.vote) send(btn, () => api.post('/mit/api/urteil', { step, ok: btn.dataset.vote === 'ja' }));
-  if (btn.dataset.pass) send(btn, () => api.post('/mit/api/joker', { step, to: Number(btn.dataset.pass) }));
+  if (btn.dataset.answer) send(btn, () => api.post(here('/mit/api/antwort'), { step, value: Number(btn.dataset.answer) }));
+  if (btn.dataset.choose) send(btn, () => api.post(here('/mit/api/strafe'), { step, kind: btn.dataset.choose }));
+  if (btn.dataset.vote) send(btn, () => api.post(here('/mit/api/urteil'), { step, ok: btn.dataset.vote === 'ja' }));
+  if (btn.dataset.pass) send(btn, () => api.post(here('/mit/api/joker'), { step, to: Number(btn.dataset.pass) }));
   if (btn.matches('[data-shoot]')) btn.nextElementSibling.click();
-  if (btn.dataset.stake) send(btn, () => api.post('/mit/api/wette', { step, stake: Number(btn.dataset.stake) }));
+  if (btn.dataset.stake) send(btn, () => api.post(here('/mit/api/wette'), { step, stake: Number(btn.dataset.stake) }));
   if (btn.matches('[data-joker]')) { btn.hidden = true; $('[data-targets]', root).hidden = false; }
-  if (btn.matches('[data-done]')) send(btn, () => api.post('/mit/api/erledigt', { step }));
+  if (btn.matches('[data-done]')) send(btn, () => api.post(here('/mit/api/erledigt'), { step }));
 });
 
 document.addEventListener('click', (e) => { if (state && e.target.closest('[data-picture]')) openPicture(state.me, send); });
@@ -320,21 +322,22 @@ function lost(on) {
   $('.site-header').after(el);
 }
 
-function play() {
+function play(code) {
+  setCode(code);
   stop?.abort();
   stop = new AbortController();
   paint = painter(root);
   state = null;
   stayAwake(stop.signal);
-  live('/mit/api/live', { signal: stop.signal, onState: show, onLost: lost, onGone: () => { state = null; joinView(); } });
+  live(here('/mit/api/live'), { signal: stop.signal, onState: show, onLost: lost, onGone: () => { state = null; joinView(); } });
 }
 
 async function start() {
   try {
-    const { code } = await api.get('/mit/api/ich');
-    const wanted = location.hash.slice(1).toUpperCase();
-    // Neuer QR-Code, neues Spiel: Dann zählt der alte Platz nicht mehr.
-    if (code && (!wanted || wanted === code)) play(); else joinView();
+    // Ein anderer QR-Code ist ein anderes Quiz. Der Platz im alten bleibt.
+    setCode(linkCode());
+    const { code } = await api.get(here('/mit/api/ich'));
+    if (code) play(code); else joinView();
   } catch (err) {
     render(root, html`<div class="alert-box" role="alert"><h1 class="panel-title">Keine Verbindung</h1><span>${err.message}</span><button type="button" class="btn" data-again>Noch einmal versuchen</button></div>`);
     $('[data-again]', root).addEventListener('click', start);

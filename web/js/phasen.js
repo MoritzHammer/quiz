@@ -22,7 +22,7 @@ export const phases = {
   ...groupPhases,
   lobby: (s) => ({
     page: () => html`<div class="lobby">
-        <div class="stack lobby-join"><img class="qr" src="/api/spiel/qr.svg" alt="QR-Code zum Mitspielen" width="400" height="400">
+        <div class="stack lobby-join"><img class="qr" src="/api/spiel/qr.svg?code=${s.code}" alt="QR-Code zum Mitspielen" width="400" height="400">
           <p class="body-copy">Oder <strong>${s.link.replace(/^https?:\/\//, '')}</strong> mit dem Code</p><p class="stage-code">${s.code}</p></div>
         <div class="stack grow"><p class="stage-crumb" data-part="name"></p><h1 class="stage-title">Scannen und mitspielen</h1><div data-part="hint"></div><div data-part="players"></div></div>
       </div>`,

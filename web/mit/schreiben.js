@@ -2,6 +2,7 @@
 import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { shrink } from './foto.js';
+import { currentCode, here } from './platz.js';
 
 const sips = (n) => (n === 1 ? 'einen Schluck' : `${n} Schlucke`);
 /** Wen eine Frage mit vier Antworten trifft, passend zu den Einstellungen. Der Autor setzt immer aus. */
@@ -18,8 +19,10 @@ const PENALTIES = 'strafen';
 let open = null; // Nummer der Kategorie, 'strafen' oder null für die Übersicht
 
 // Entwürfe überleben Neuladen und ein gesperrtes Handy.
-const drafts = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-const keep = (all) => { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* dann eben ohne */ } };
+// Je Quiz eigene, die ohne Code stammen von vor Version 0.2.
+const place = () => `${KEY}_${currentCode()}`;
+const drafts = () => { try { return JSON.parse(localStorage.getItem(place()) ?? localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+const keep = (all) => { try { localStorage.setItem(place(), JSON.stringify(all)); } catch { /* dann eben ohne */ } };
 
 /** Neues Spiel, neue Zettel. */
 export const forgetDrafts = () => keep({});
@@ -155,7 +158,7 @@ function draw(root, s, send) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = read();
-    const ok = await send(e.submitter, () => (mine === PENALTIES ? api.post('/mit/api/strafen', body) : api.post('/mit/api/frage', { slot: mine, ...body })));
+    const ok = await send(e.submitter, () => (mine === PENALTIES ? api.post(here('/mit/api/strafen'), body) : api.post(here('/mit/api/frage'), { slot: mine, ...body })));
     if (!ok || !form.isConnected) return;
     const all = drafts();
     delete all[key];
@@ -184,7 +187,7 @@ function photoField(form, get, set, send) {
     if (!file) return;
     const btn = $('[data-add]', host);
     btn.textContent = 'Foto wird gesendet';
-    await send(btn, async () => { set((await api.post('/mit/api/foto', await shrink(file, { size: 1200 }))).image); });
+    await send(btn, async () => { set((await api.post(here('/mit/api/foto'), await shrink(file, { size: 1200 }))).image); });
     input.value = '';
     if (host.isConnected) show();
   });

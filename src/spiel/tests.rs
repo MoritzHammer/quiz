@@ -30,8 +30,7 @@ impl Phone {
 #[tokio::test]
 async fn ein_abend_ueber_die_api() {
     let (_, app, _, spiele) = crate::build(config("abend")).await.unwrap();
-    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 204);
-    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 409, "läuft schon");
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 200);
     let (_, now) = call(&app, "alice", "GET", "/api/spiel", None).await;
     let code = now["game"]["code"].as_str().unwrap().to_string();
 
@@ -246,7 +245,7 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
     ] {
         let (kit, app, _, _) = crate::build(config(dir)).await.unwrap();
         call(&app, "alice", "GET", "/api/me", None).await;
-        sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, ? FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
+        sqlx::query("INSERT INTO games (code, user_id, state, updated_at) SELECT json_extract(?1, '$.code'), id, ?1, ?2 FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
         let spiele = Spiele::load(kit.clone()).await.unwrap();
         let old: Value = serde_json::from_str(state).unwrap();
         let code = old["code"].as_str().unwrap();
@@ -265,8 +264,58 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
 async fn unlesbarer_spielstand_haelt_den_start_an() {
     let (kit, app, _, _) = crate::build(config("unlesbar")).await.unwrap();
     call(&app, "alice", "GET", "/api/me", None).await;
-    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, '{}', 0 FROM users").execute(&kit.db).await.unwrap();
+    sqlx::query("INSERT INTO games (code, user_id, state, updated_at) SELECT 'ABCD', id, '{}', 0 FROM users").execute(&kit.db).await.unwrap();
     assert!(Spiele::load(kit.clone()).await.is_err());
     let (left,): (i64,) = sqlx::query_as("SELECT count(*) FROM games").fetch_one(&kit.db).await.unwrap();
     assert_eq!(left, 1);
+}
+
+#[tokio::test]
+async fn mehrere_quizze_gleichzeitig() {
+    let (_, app, _, spiele) = crate::build(config("mehrere")).await.unwrap();
+    let mut codes = Vec::new();
+    for name in ["Party", "Probe"] {
+        let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "name": name }))).await;
+        assert_eq!(status, 200);
+        codes.push(body["code"].as_str().unwrap().to_string());
+    }
+    let [party, trial] = [&codes[0], &codes[1]];
+    let (_, all) = call(&app, "alice", "GET", "/api/spiel", None).await;
+    assert_eq!((&all["game"], all["games"].as_array().unwrap().len()), (&Value::Null, 2));
+    // Ohne Angabe passiert nichts, erst recht kein Beenden.
+    assert_eq!(call(&app, "alice", "DELETE", "/api/spiel", None).await.0, 409);
+    assert_eq!(call(&app, "bob", "DELETE", &format!("/api/spiel?code={party}"), None).await.0, 404);
+
+    // Ein Handy sitzt in beiden, jeder Platz hat sein Cookie. Das erste ist noch eines von vor Version 0.2.
+    let (a, b) = (Phone::join(&app, &spiele, party, "Anna").await, Phone::join(&app, &spiele, trial, "Test").await);
+    let token = b.cookie.rsplit('.').next().unwrap();
+    let both = Phone { cookie: format!("{}; quiz_mit_{trial}={trial}.{token}", a.cookie) };
+    for code in [party, trial] {
+        assert_eq!(raw(&app, &both.cookie, "GET", &format!("/mit/api/ich?code={code}"), None).await.1["code"], json!(code));
+    }
+    assert_eq!(both.post(&app, &format!("/mit/api/avatar?code={trial}"), json!({ "avatar": 7 })).await, 204);
+    let face = |code: &str| spiele.read(code, |g| Some(g.players[0].avatar)).unwrap();
+    assert_eq!((face(party), face(trial)), (0, 7));
+
+    // Die Probe beenden lässt die Party in Ruhe, auch in der Datenbank.
+    spiele.tick(now()).await.unwrap();
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel?code={trial}"), None).await.0, 204);
+    let left: Vec<String> = sqlx::query_scalar("SELECT code FROM games").fetch_all(&spiele.kit.db).await.unwrap();
+    assert_eq!(&left, std::slice::from_ref(party));
+    assert_eq!(call(&app, "alice", "GET", "/api/spiel", None).await.1["game"]["name"], json!("Party"));
+}
+
+/// Die Tabelle von vor Version 0.2 kannte nur ein Spiel je Nutzer.
+#[tokio::test]
+async fn offenes_spiel_zieht_in_die_neue_tabelle_um() {
+    let (kit, app, _, _) = crate::build(config("umzug")).await.unwrap();
+    call(&app, "alice", "GET", "/api/me", None).await;
+    sqlx::raw_sql("DROP TABLE games; CREATE TABLE games (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, state TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT").execute(&kit.db).await.unwrap();
+    let state = include_str!("../../tests/staende/0.1.3-schreiben.json");
+    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, 7 FROM users").bind(state).execute(&kit.db).await.unwrap();
+    sqlx::raw_sql(include_str!("../../migrations/0007_mehrere_spiele.sql")).execute(&kit.db).await.unwrap();
+    let row: (String, String, i64) = sqlx::query_as("SELECT code, state, updated_at FROM games").fetch_one(&kit.db).await.unwrap();
+    let old: Value = serde_json::from_str(state).unwrap();
+    assert_eq!(row, (old["code"].as_str().unwrap().into(), state.into(), 7));
+    assert_eq!(Spiele::load(kit).await.unwrap().codes_of(1).len(), 1);
 }

@@ -18,9 +18,8 @@ use bauhaus_kit::{limit::{client_ip, Limit}, AppError, AppResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Draft, Game, Penalty, Phase, Player, AVATARS, STAKES}, new_token, now, Spiele};
+use super::{logik::{Draft, Game, Penalty, Phase, Player, AVATARS, STAKES}, new_token, now, platz::{self, Seat, COOKIE}, Spiele};
 
-const COOKIE: &str = "quiz_mit";
 // Auf der Party hängen alle im selben WLAN und haben damit dieselbe Adresse: Die Grenzen gelten für 20 Handys zusammen.
 const REQUESTS: Limit = Limit { name: "mit", max: 3000, window: Duration::from_secs(60) };
 /// Fotos je Spieler für seine Fragen, verworfene mitgezählt.
@@ -73,22 +72,9 @@ pub fn is_https(headers: &HeaderMap) -> bool {
     headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("https"))
 }
 
-/// Spiel und Schlüssel aus dem Cookie, `CODE.schlüssel`.
-fn ticket(headers: &HeaderMap) -> Option<(String, String)> {
-    let cookies = headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';'));
-    let value = cookies.filter_map(|c| c.trim().split_once('=')).find(|(name, _)| *name == COOKIE)?.1;
-    value.split_once('.').map(|(code, token)| (code.to_string(), token.to_string()))
-}
-
-fn signed_in(spiele: &Spiele, headers: &HeaderMap) -> AppResult<(String, String)> {
-    ticket(headers)
-        .filter(|(code, token)| spiele.read(code, |g| g.by_token(token).map(|_| ())).is_some())
-        .ok_or(AppError::NotFound)
-}
-
 /// Spielt dieses Handy schon mit? Sagt der Seite, ob sie nach dem Namen fragen muss.
-async fn me(State(spiele): State<Spiele>, headers: HeaderMap) -> Json<Value> {
-    Json(json!({ "code": signed_in(&spiele, &headers).ok().map(|t| t.0) }))
+async fn me(seat: Result<Seat, AppError>) -> Json<Value> {
+    Json(json!({ "code": seat.ok().map(|s| s.0) }))
 }
 
 #[derive(Deserialize)]
@@ -104,7 +90,7 @@ async fn join(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Socke
     spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
     let code = input.code.trim().to_uppercase();
     // Zweimal gedrückt oder Seite neu geladen: Es bleibt derselbe Spieler.
-    if signed_in(&spiele, &headers).is_ok_and(|t| t.0 == code) {
+    if platz::seat(&spiele, &headers, Some(&code)).is_some() {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let token = new_token()?;
@@ -121,7 +107,7 @@ fn unknown_code(err: AppError) -> AppError {
 
 fn with_ticket(headers: &HeaderMap, code: &str, token: &str) -> Response {
     let secure = if is_https(headers) { "; Secure" } else { "" };
-    let cookie = format!("{COOKIE}={code}.{token}; Path=/mit; Max-Age=1209600; HttpOnly; SameSite=Lax{secure}");
+    let cookie = format!("{COOKIE}_{code}={code}.{token}; Path=/mit; Max-Age=1209600; HttpOnly; SameSite=Lax{secure}");
     (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
 }
 
@@ -140,9 +126,9 @@ async fn seats(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Sock
 }
 
 /// Was die Erklärung am Handy braucht, auch vor dem Beitreten. Wer schon mitspielt, bekommt die Regeln seines Spiels.
-async fn rules(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Query(input): Query<Code>) -> AppResult<Json<Value>> {
-    let code = match signed_in(&spiele, &headers) {
-        Ok((code, _)) if input.code.is_empty() || input.code.eq_ignore_ascii_case(&code) => code,
+async fn rules(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, seat: Result<Seat, AppError>, Query(input): Query<Code>) -> AppResult<Json<Value>> {
+    let code = match seat {
+        Ok(Seat(code, _)) => code,
         _ => {
             spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
             input.code.trim().to_uppercase()
@@ -181,8 +167,7 @@ async fn store(spiele: &Spiele, headers: &HeaderMap, body: Bytes) -> AppResult<S
 }
 
 /// Foto zu einer Frage. Erst mit der Frage gespeichert, sieht es jemand anderes.
-async fn photo(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -> AppResult<Json<Value>> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn photo(State(spiele): State<Spiele>, Seat(code, token): Seat, headers: HeaderMap, body: Bytes) -> AppResult<Json<Value>> {
     let full = || AppError::Conflict("Das waren genug Fotos für heute.".into());
     if spiele.read(&code, |g| g.by_token(&token).map(|p| p.uploads.len())).is_none_or(|n| n >= MAX_PHOTOS) {
         return Err(full());
@@ -202,8 +187,7 @@ async fn photo(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) ->
 }
 
 /// Eigenes Foto als Profilbild.
-async fn upload(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn upload(State(spiele): State<Spiele>, Seat(code, token): Seat, headers: HeaderMap, body: Bytes) -> AppResult<StatusCode> {
     let image = store(&spiele, &headers, body).await?;
     spiele.change(&code, |g| {
         g.by_token_mut(&token).ok_or(AppError::NotFound)?.image = Some(image);
@@ -218,8 +202,7 @@ struct Face {
 }
 
 /// Anderes Gesicht. Es ersetzt auch ein eigenes Foto.
-async fn change_avatar(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Face>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn change_avatar(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Face>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| {
         let player = g.by_token_mut(&token).ok_or(AppError::NotFound)?;
         player.avatar = input.avatar % AVATARS;
@@ -230,8 +213,7 @@ async fn change_avatar(State(spiele): State<Spiele>, headers: HeaderMap, Json(in
 }
 
 /// Beweisfoto von einer Pflicht. Machen darf es jeder.
-async fn prove(State(spiele): State<Spiele>, headers: HeaderMap, Path(step): Path<u32>, body: Bytes) -> AppResult<StatusCode> {
-    let (code, _) = signed_in(&spiele, &headers)?;
+async fn prove(State(spiele): State<Spiele>, Seat(code, _): Seat, headers: HeaderMap, Path(step): Path<u32>, body: Bytes) -> AppResult<StatusCode> {
     spiele.read(&code, |g| Some(g.open_proof(step).map(|_| ()))).ok_or(AppError::NotFound)??;
     let image = store(&spiele, &headers, body).await?;
     spiele.change(&code, |g| g.prove(step, image))?;
@@ -244,8 +226,7 @@ struct Bet {
     stake: u32,
 }
 
-async fn bet(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Bet>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn bet(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Bet>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.bet(&token, input.step, input.stake, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -255,8 +236,7 @@ struct Emoji {
     emoji: u8,
 }
 
-async fn react(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Emoji>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn react(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Emoji>) -> AppResult<StatusCode> {
     spiele.flash(&code, |g| g.react(&token, input.emoji, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -281,8 +261,7 @@ struct QuestionInput {
     draft: Draft,
 }
 
-async fn question(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<QuestionInput>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn question(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<QuestionInput>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.write_question(&token, input.slot, input.draft))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -293,8 +272,7 @@ struct Penalties {
     dare: String,
 }
 
-async fn penalties(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Penalties>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn penalties(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Penalties>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.write_penalty(&token, &input.truth, &input.dare))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -305,8 +283,7 @@ struct AnswerInput {
     value: i64,
 }
 
-async fn answer(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<AnswerInput>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn answer(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<AnswerInput>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.answer(&token, input.step, input.value, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -325,8 +302,7 @@ struct Choose {
     kind: Penalty,
 }
 
-async fn choose(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Choose>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn choose(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Choose>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| my_turn(g, &token).and_then(|()| g.choose(input.step, input.kind)))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -337,8 +313,7 @@ struct Joker {
     to: u32,
 }
 
-async fn joker(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Joker>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn joker(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Joker>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.pass(&token, input.step, input.to))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -349,8 +324,7 @@ struct Taps {
     taps: u32,
 }
 
-async fn tap(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Taps>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn tap(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Taps>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.tap(&token, input.step, input.taps, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -361,8 +335,7 @@ struct Vote {
     ok: bool,
 }
 
-async fn vote(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Vote>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn vote(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Vote>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.vote(&token, input.step, input.ok))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -372,8 +345,7 @@ struct Done {
     step: u32,
 }
 
-async fn done(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Done>) -> AppResult<StatusCode> {
-    let (code, token) = signed_in(&spiele, &headers)?;
+async fn done(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Done>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| {
         my_turn(g, &token)?;
         if g.choice.is_none() {
@@ -388,8 +360,8 @@ async fn done(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Jso
 }
 
 /// Wer nicht (mehr) mitspielt, bekommt nur das Ereignis `weg`. Ein Fehlerstatus sähe im Browser aus wie ein Netzausfall.
-async fn live(State(spiele): State<Spiele>, headers: HeaderMap) -> Response {
-    let Ok((code, token)) = signed_in(&spiele, &headers) else { return spiele.live(String::new(), None, |_| None) };
+async fn live(State(spiele): State<Spiele>, seat: Result<Seat, AppError>) -> Response {
+    let Ok(Seat(code, token)) = seat else { return spiele.live(String::new(), None, |_| None) };
     let online = spiele.connect(&code, &token);
     spiele.live(code, Some(online), move |g| g.by_token(&token).map(|p| view(g, p)))
 }
