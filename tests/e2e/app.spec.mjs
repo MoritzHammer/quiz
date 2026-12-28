@@ -1035,3 +1035,30 @@ test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, 
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
 });
+
+test('Ein Anlass bringt eigene Kategorien und Einstellungen mit', async ({ page }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.goto('/#/');
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.getByLabel('Anlass').selectOption('familie');
+  await expect(page.getByText(/ohne Trinken und mit mehr Zeit/)).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker.getByLabel('Familienurlaub')).toBeChecked();
+  await expect(picker.getByLabel('Red Flags')).not.toBeChecked();
+  await picker.getByLabel('Familienrezepte').uncheck();
+  await picker.getByRole('button', { name: /^Spiel eröffnen/ }).click();
+  await expect(page.locator('.stage .stage-crumb')).toHaveText('Familienquiz');
+  // Abgewähltes lässt sich später wieder dazunehmen.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  await page.getByRole('dialog').getByText(/^Mehr Kategorien/).click();
+  await page.getByRole('dialog').getByLabel('Familienrezepte').check();
+  await page.getByRole('dialog').getByRole('button', { name: /^Speichern/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.request.delete('/api/spiel');
+});
+

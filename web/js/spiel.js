@@ -20,22 +20,46 @@ const phase = ({ phase: now, players, written }) => {
 };
 const stageLink = (code) => `#/?code=${encodeURIComponent(code)}`;
 
+/** Kategorien für diesen Anlass: Seine eigenen und die passenden Karten sind ausgewählt. */
+const fitting = ({ own, categories }, all) => [
+  ...own.filter((o) => !all.some((c) => c.title === o.title)).map((o) => ({ ...o, chosen: true })),
+  ...all.map((c) => ({ ...c, chosen: categories.includes(c.title) || own.some((o) => o.title === c.title) })),
+];
+
+function occasionField(root, occasions) {
+  const select = $('#quiz-for', root);
+  render(select, html`<option value="">Ohne besonderen Anlass</option>${occasions.map((o) => html`<option value="${o.key}">${o.label}</option>`)}`);
+  if (new Date().getMonth() === 11) select.value = 'silvester';
+  const sync = () => {
+    const o = occasions.find((x) => x.key === select.value);
+    $('#quiz-name', root).placeholder = o?.quiz ?? 'Quiz';
+    $('[data-about]', root).textContent = !o ? 'Mit den Kategorien vom letzten Mal.' : `Mit passenden Kategorien${o.dry ? ', ohne Trinken und mit mehr Zeit zum Antworten' : ''}${o.countdown ? ' und Countdown um Mitternacht' : ''}.`;
+  };
+  sync();
+  select.addEventListener('change', sync);
+  $('[data-open]', root).disabled = false;
+}
+
 /** Startseite ohne laufendes Quiz oder mit mehreren: offene auswählen, ein neues eröffnen. */
-function overview({ root, signal }, games) {
+async function overview({ root, signal }, games) {
   showName('');
   render(root, html`${games.length ? html`<section class="start stack stack--tight"><h1 class="section-title">Deine Quizze</h1><ul class="list">${games.map((g) => html`<li><a class="list-row" href="${stageLink(g.code)}"><span class="grow card-main"><span class="list-row-title">${quizName(g.name)}</span><span class="meta-label">${phase(g)}</span></span><span class="badge">${g.code}</span></a></li>`)}</ul></section>` : ''}
     <div class="state-box start"><h${games.length ? 2 : 1} class="section-title">Neues Spiel</h${games.length ? 2 : 1}>
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
     <div class="field"><label for="quiz-name">Name (freiwillig)</label><input class="input" id="quiz-name" maxlength="30" autocomplete="off" placeholder="Quiz"></div>
-    <button type="button" class="btn btn--primary" data-open>Kategorien aussuchen</button></div><div data-recaps></div>`);
+    <div class="field"><label for="quiz-for">Anlass</label><select class="select" id="quiz-for"></select><p class="hint" data-about></p></div>
+    <button type="button" class="btn btn--primary" data-open disabled>Kategorien aussuchen</button></div><div data-recaps></div>`);
   recapList($('[data-recaps]', root), signal);
+  const occasions = await api.get('/api/anlaesse', { signal });
+  occasionField(root, occasions);
   $('[data-open]', root).addEventListener('click', async (e) => {
     e.target.disabled = true;
     try {
       const all = (await api.get('/api/karten', { signal })).filter((c) => c.kind === 'kategorie');
       if (!all.length) throw new Error('Es gibt keine Kategorien. Leg unter Karten mindestens eine an.');
-      pickCategories(all, 'Spiel eröffnen', async (categories) => {
-        const { code } = await api.post('/api/spiel', { name: $('#quiz-name', root).value, midnight: newYear(), categories });
+      const chosen = occasions.find((o) => o.key === $('#quiz-for', root).value);
+      pickCategories(chosen ? fitting(chosen, all) : all, 'Spiel eröffnen', async (categories) => {
+        const { code } = await api.post('/api/spiel', { name: $('#quiz-name', root).value, midnight: newYear(), occasion: chosen?.key ?? '', categories });
         location.hash = stageLink(code);
       });
     } catch (err) { if (err.name !== 'AbortError') toast(err.message, { kind: 'error' }); } finally { e.target.disabled = false; }
@@ -47,7 +71,7 @@ export async function gameView(ctx) {
   const { game, games } = await api.get('/api/spiel', { signal: ctx.signal });
   const wanted = ctx.query.get('code');
   const open = wanted ? games.find((g) => g.code === wanted) : !ctx.query.has('alle') && game;
-  if (!open) { overview(ctx, games); return; }
+  if (!open) { await overview(ctx, games); return; }
   setCode(open.code);
   stage(ctx, () => { location.hash = '#/?alle=1'; });
 }

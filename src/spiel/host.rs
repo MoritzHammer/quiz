@@ -13,11 +13,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, platz::Own, Spiele};
-use crate::karten;
+use crate::{anlass::{self, Occasion}, karten};
 
 pub fn routes(spiele: Spiele) -> Router {
     Router::new()
         .route("/spiel", get(current).post(create).delete(end))
+        .route("/anlaesse", get(occasions))
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
         .route("/spiel/name", put(rename))
@@ -30,6 +31,10 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/spieler/{id}/frei", post(release))
         .route("/spiel/qr.svg", get(qr))
         .with_state(spiele)
+}
+
+async fn occasions(_: CurrentUser) -> Json<&'static [Occasion]> {
+    Json(anlass::all())
 }
 
 /// Alle Quizze des Nutzers. `game` steht nur da, wenn es genau eines ist: Dann geht es ohne Umweg dorthin.
@@ -46,12 +51,20 @@ struct Create {
     name: String,
     /// Der Jahreswechsel in der Zeitzone des großen Bildschirms, Millisekunden seit 1970.
     midnight: Option<i64>,
-    /// Titel der Kategorien. Ohne Angabe gilt die Auswahl vom letzten Mal.
+    /// Siehe `anlass.rs`, leer heißt keiner.
+    #[serde(default)]
+    occasion: String,
+    /// Titel der Kategorien. Ohne Angabe gelten die des Anlasses oder die Auswahl vom letzten Mal.
     categories: Option<Vec<String>>,
 }
 
 async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<Json<Value>> {
-    let (categories, last, dares) = karten::for_game(&spiele.kit, &user).await?;
+    let occasion = anlass::find(&input.occasion)?;
+    let (mut categories, mut last, mut dares) = karten::for_game(&spiele.kit, &user).await?;
+    if let Some(o) = occasion {
+        o.apply(&mut categories, &mut dares);
+        last = o.titles();
+    }
     if categories.is_empty() {
         return Err(AppError::bad("Es gibt keine Kategorien. Leg unter Karten mindestens eine an."));
     }
@@ -59,13 +72,22 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     let mut game = Game::new(String::new(), user.id, categories, dares);
     game.rename(&input.name)?;
     game.midnight = input.midnight;
+    if let Some(o) = occasion {
+        game.occasion = o.key.clone();
+        if game.name.is_empty() {
+            game.rename(&o.quiz)?;
+        }
+        game.midnight = input.midnight.filter(|_| o.countdown);
+        game.rules.dry = o.dry;
+        game.rules.seconds = o.seconds.unwrap_or(game.rules.seconds);
+    }
     game.choose_categories(chosen)?;
-    game.headlines = karten::headlines(&spiele.kit.db, user.id).await?;
+    game.headlines = karten::headlines(&spiele.kit.db, user.id, &input.occasion).await?;
     let code = spiele.insert(user.id, |code| {
         game.code = code;
         game
     })?;
-    if input.categories.is_some() {
+    if input.categories.is_some() && occasion.is_none() {
         karten::remember(&spiele.kit, &user, chosen).await?;
     }
     Ok(Json(json!({ "code": code })))
@@ -94,11 +116,14 @@ struct Chosen {
 async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Own(code): Own, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
     // Seit dem Eröffnen können Karten dazugekommen sein, auch über den geheimen Link.
     let (cards, ..) = karten::for_game(&spiele.kit, &user).await?;
-    spiele.change(&code, |g| {
+    let special = spiele.change(&code, |g| {
         g.add_categories(cards);
-        g.choose_categories(&input.categories)
+        g.choose_categories(&input.categories)?;
+        Ok(!g.occasion.is_empty())
     })?;
-    karten::remember(&spiele.kit, &user, &input.categories).await?;
+    if !special {
+        karten::remember(&spiele.kit, &user, &input.categories).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -215,7 +240,7 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();

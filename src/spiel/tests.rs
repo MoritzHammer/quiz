@@ -350,3 +350,26 @@ async fn offenes_spiel_zieht_in_die_neue_tabelle_um() {
     assert_eq!(row, (old["code"].as_str().unwrap().into(), state.into(), 7));
     assert_eq!(Spiele::load(kit).await.unwrap().codes_of(1).len(), 1);
 }
+
+#[tokio::test]
+async fn familienquiz_ist_ohne_trinken_und_hat_eigene_texte() {
+    let (_, app, _, spiele) = crate::build(config("anlass")).await.unwrap();
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({ "occasion": "taufe" }))).await.0, 400);
+    let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "occasion": "familie", "midnight": 5 }))).await;
+    assert_eq!(status, 200);
+    let code = body["code"].as_str().unwrap();
+    let family = crate::anlass::find("familie").unwrap().unwrap();
+    spiele.read(code, |g| {
+        assert_eq!((g.name.as_str(), g.rules.dry, g.rules.seconds, g.rules.rounds, g.midnight), ("Familienquiz", true, 30, 10, None));
+        assert!(g.categories[..10].iter().all(|c| family.titles().contains(&c.title)));
+        assert_eq!(g.headlines, family.headlines);
+        Some(())
+    })
+    .unwrap();
+    // Die Auswahl gehört zum Anlass, das nächste Quiz ohne Anlass bleibt, wie es war.
+    let titles = json!({ "categories": ["Familienurlaub"] });
+    assert_eq!(call(&app, "alice", "PUT", &format!("/api/spiel/kategorien?code={code}"), Some(titles)).await.0, 204);
+    let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
+    assert_eq!(cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie" && c["chosen"] == true).count(), 10);
+    assert!(!cards.to_string().contains("Familienurlaub"));
+}

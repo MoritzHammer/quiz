@@ -25,7 +25,7 @@ export function openMenu(state) {
     state.phase === 'lobby' && ['link', 'Link zum Mitspielen verschicken'],
     ['explain', 'Regeln'],
     ['players', 'Mitspieler'],
-    !state.paused && state.rules.midnight && ['trial', 'Countdown ausprobieren'],
+    !state.paused && state.rules.midnight && state.midnight && ['trial', 'Countdown ausprobieren'],
     state.phase !== 'ende' && ['countdown', 'Countdown einstellen'],
     ['cards', 'Karten bearbeiten'],
     ['all', 'Alle Quizze'],
@@ -42,7 +42,7 @@ export function openMenu(state) {
     name: () => openName(state),
     countdown: () => openCountdown(state, attempt),
     rules: () => openRules(state),
-    categories: () => attempt(async () => pickCategories(await selectable(state.categories), 'Speichern', (titles) => api.put(here('/api/spiel/kategorien'), { categories: titles }))),
+    categories: () => attempt(async () => pickCategories(await selectable(state), 'Speichern', (titles) => api.put(here('/api/spiel/kategorien'), { categories: titles }))),
     sound: () => setLoud(!isLoud()),
     link: () => share(`${state.link}#${state.code}`, invitation(state)),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
@@ -121,8 +121,9 @@ const switches = [
 ];
 
 /** Kategorien des offenen Spiels und Karten, die seitdem dazugekommen sind. Gelöschte Karten fallen weg, wenn sie niemand braucht. */
-async function selectable(current) {
-  const cards = (await api.get('/api/karten')).filter((c) => c.kind === 'kategorie');
+async function selectable({ categories: current, occasion }) {
+  const own = occasion ? (await api.get('/api/anlaesse')).find((o) => o.key === occasion)?.own ?? [] : [];
+  const cards = [...(await api.get('/api/karten')).filter((c) => c.kind === 'kategorie'), ...own];
   const has = (all, { title }) => all.some((c) => c.title === title);
   return [...current.filter((c) => c.chosen || c.written || has(cards, c)), ...cards.filter((c) => !has(current, c)).map((c) => ({ ...c, chosen: false }))];
 }

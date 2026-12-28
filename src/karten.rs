@@ -129,8 +129,11 @@ pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>
     Ok((categories, chosen, dares))
 }
 
-/// Vorrat an Schlagzeilen. Hat der Spielleiter alle gelöscht, gelten die aus dem Startsatz. Abschalten geht in den Einstellungen.
-pub async fn headlines(db: &SqlitePool, user_id: i64) -> anyhow::Result<Vec<String>> {
+/// Vorrat an Schlagzeilen. Manche Anlässe haben eigene. Hat der Spielleiter alle gelöscht, gelten die aus dem Startsatz. Abschalten geht in den Einstellungen.
+pub async fn headlines(db: &SqlitePool, user_id: i64, occasion: &str) -> anyhow::Result<Vec<String>> {
+    if let Some(o) = crate::anlass::all().iter().find(|o| o.key == occasion && !o.headlines.is_empty()) {
+        return Ok(o.headlines.clone());
+    }
     let own: Vec<String> = sqlx::query_scalar("SELECT title FROM cards WHERE user_id = ? AND kind = 'schlagzeile' AND deleted_at IS NULL ORDER BY id").bind(user_id).fetch_all(db).await?;
     if !own.is_empty() {
         return Ok(own);

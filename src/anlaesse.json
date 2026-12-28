@@ -1,0 +1,71 @@
+[
+  {
+    "key": "silvester", "label": "Silvester", "quiz": "Silvesterquiz", "countdown": true,
+    "categories": ["Peinlicher geht’s nicht", "Unser Jahr", "Betrunkene Entscheidungen", "Lügen, mit denen ich durchkam", "Partygeschichten", "Wer von uns würde eher …?"],
+    "own": [
+      {"title": "Vorsätze, die nie klappen", "hint": "Fitnessstudio, früher aufstehen, weniger Handy. Wie lange hat es dieses Mal gehalten?", "question": "Welchen Vorsatz hat {Name} am schnellsten gebrochen?"},
+      {"title": "Mein Jahr in einem Satz", "hint": "Höhepunkt, Tiefpunkt oder der eine Tag, den du nie vergisst. Was war es?"},
+      {"title": "Silvester ging schief", "hint": "Kein Taxi, Fondue in Flammen, um Mitternacht auf dem Klo. Was ist dir passiert?", "question": "Welches Silvester hat {Name} wirklich erlebt?"},
+      {"title": "Nächstes Jahr um diese Zeit", "hint": "Wer ist umgezogen, verlobt oder pleite? Am besten als Abstimmung."}
+    ]
+  },
+  {
+    "key": "geburtstag", "label": "Geburtstag", "quiz": "Geburtstagsquiz",
+    "categories": ["Wie gut kennt ihr mich?", "Jugendsünden", "So fing alles an", "Zitate aus der Runde", "Peinlicher geht’s nicht"],
+    "own": [
+      {"title": "Typisch Geburtstagskind", "hint": "Macken, Sprüche, Lieblingsessen. Was weiß nur, wer das Geburtstagskind wirklich kennt?"},
+      {"title": "Wir zwei und das Geburtstagskind", "hint": "Eine Geschichte, die ihr zusammen erlebt habt. Was ist dabei passiert?"},
+      {"title": "Früher war mehr Konfetti", "hint": "Kindergeburtstage, alte Fotos, erste Partys. Was war das Beste oder das Schlimmste?"},
+      {"title": "Geschenke zum Weglaufen", "hint": "Was hast du bekommen oder verschenkt, das sofort im Schrank verschwand?", "question": "Welches Geschenk hat {Name} wirklich bekommen?"},
+      {"title": "In zehn Jahren", "hint": "Wo landet das Geburtstagskind, und wer von euch ist dann noch dabei? Gern als Abstimmung."}
+    ]
+  },
+  {
+    "key": "jga", "label": "Junggesellenabschied", "quiz": "JGA-Quiz",
+    "categories": ["Dating-Desaster", "Red Flags", "Betrunkene Entscheidungen", "Peinlicher geht’s nicht", "Wer von uns würde eher …?"],
+    "own": [
+      {"title": "So haben sie sich gefunden", "hint": "Erstes Treffen, erste Nachricht, erster Streit. Was weißt du über die beiden?"},
+      {"title": "Vor der großen Liebe", "hint": "Was hat die Hauptperson erlebt, bevor es ernst wurde? Nur, was auch die Verwandtschaft hören darf."},
+      {"title": "Wer sagt so was?", "hint": "Ein Satz aus der Beziehung. Kommt er von der einen oder von der anderen Person?"},
+      {"title": "Eheleben für Anfänger", "hint": "Wer räumt die Spülmaschine falsch ein, wer schläft zuerst auf dem Sofa? Gern als Abstimmung."},
+      {"title": "Unsere wildesten Nächte", "hint": "Was habt ihr mit der Hauptperson erlebt, das nicht in die Hochzeitsrede gehört?"}
+    ]
+  },
+  {
+    "key": "wg", "label": "WG-Abend", "quiz": "WG-Quiz",
+    "categories": ["Peinlicher geht’s nicht", "Zitate aus der Runde", "Wer von uns war das?", "Chatverlauf des Grauens", "Lügen, mit denen ich durchkam"],
+    "own": [
+      {"title": "Tatort Kühlschrank", "hint": "Wem gehört das, wie alt ist es, und wer hat den Käse gegessen?"},
+      {"title": "Putzplan und andere Märchen", "hint": "Wer hat zuletzt das Bad geputzt? Welche Ausrede war die beste? Gern als Abstimmung."},
+      {"title": "Mitbewohner aus der Hölle", "hint": "Was hast du in einer WG schon erlebt, das dir keiner glaubt?", "question": "Was davon hat {Name} in einer WG wirklich erlebt?"},
+      {"title": "Was hört man durch die Wand?", "hint": "Musik, Telefonate, Selbstgespräche. Was haben die anderen mitbekommen?"},
+      {"title": "Mein Zimmer, mein Geheimnis", "hint": "Was steht, liegt oder lebt in deinem Zimmer, von dem niemand weiß?", "question": "Was findet man im Zimmer von {Name} wirklich?"}
+    ]
+  },
+  {
+    "key": "familie", "label": "Familie", "quiz": "Familienquiz", "dry": true, "seconds": 30,
+    "categories": ["Wie gut kennt ihr mich?", "Verborgene Talente", "Unser Jahr", "Zitate aus der Runde", "Wer von uns war das?"],
+    "own": [
+      {"title": "Als ich klein war", "hint": "Streiche, Lieblingsspielzeug, der größte Unfug. Was hast du angestellt?", "question": "Was hat {Name} als Kind wirklich gemacht?"},
+      {"title": "Familienurlaub", "hint": "Autopanne, falsches Hotel, Regen am Strand. Was ist unterwegs passiert?"},
+      {"title": "Typisch Oma, typisch Opa", "hint": "Sprüche, Rezepte, Geschichten von früher. Was stimmt wirklich?"},
+      {"title": "Familienrezepte", "hint": "Was kommt hinein, wer kann es am besten, und was ging gründlich daneben?"},
+      {"title": "Tierisch was los", "hint": "Haustiere, Zoo, Wespe am Kuchen. Welche Tiergeschichte kennt ihr noch?"}
+    ],
+    "truths": [
+      "Was war dein lustigster Traum?", "Wovor hattest du als Kind Angst?", "Welches Essen magst du heimlich gar nicht?", "Was war dein bester Streich?",
+      "Wer aus der Familie bringt dich am meisten zum Lachen?", "Was wolltest du früher werden?", "Welches Geschenk hat dich am meisten gefreut?", "Was kannst du richtig schlecht?",
+      "Worauf bist du dieses Jahr stolz?", "Welches Lied singst du heimlich mit?"
+    ],
+    "dares": [
+      "Mach ein Tier nach, bis es jemand errät.", "Tanze 20 Sekunden ohne Musik.", "Sing ein Kinderlied als Rocksong.", "Mach allen in der Runde ein Kompliment.",
+      "Lauf wie ein Pinguin einmal durchs Zimmer.", "Stell ohne Worte einen Film dar, bis ihn jemand errät.", "Sprich bis zur nächsten Frage wie ein Roboter.", "Zieh die lustigste Grimasse, die du kannst.",
+      "Erzähl einen Witz. Lacht niemand, erzähl noch einen.", "Mach jemanden aus der Familie nach, bis erraten wird, wer es ist."
+    ],
+    "headlines": [
+      "Sensation im Wohnzimmer: {Name} macht das Unmögliche", "Forscher ratlos: Was ist auf diesem Foto passiert?", "{Name} gewinnt den Preis für das schönste Lächeln", "Eilmeldung: Haustier übernimmt die Macht",
+      "Weltrekord! Niemand macht das so gut wie {Name}", "Urlaubsfoto des Jahres: Alle sind neidisch", "Kochkunst oder Katastrophe? Das kam auf den Tisch", "Mode-Experten staunen über dieses Outfit",
+      "Geheimer Superheld enttarnt: Es ist {Name}", "Dieses Foto hängt bald im Museum", "Aufgeräumt wie nie: So sieht es wirklich aus", "Tierfreund des Jahres: {Name} und ein besonderer Gast"
+    ]
+  }
+]
