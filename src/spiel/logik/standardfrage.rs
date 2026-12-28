@@ -11,6 +11,11 @@ impl Category {
         let question = self.question.clone().or_else(|| supplied(&self.title))?;
         (!question.is_empty()).then(|| question.replace("{Name}", name))
     }
+
+    /// Hier passt eine Schätzfrage am besten, das Handy schlägt sie gleich vor.
+    pub fn is_about_prices(&self) -> bool {
+        self.title == "Preis schätzen"
+    }
 }
 
 fn supplied(title: &str) -> Option<String> {

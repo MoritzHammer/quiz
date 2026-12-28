@@ -1,8 +1,10 @@
-// Überlegungsphase am Handy: je Kategorie eine Frage, dazu eine Wahrheit und eine Pflicht.
+// Überlegungsphase am Handy: je Kategorie eine Frage, dazu eine Wahrheit, eine Pflicht und ein Foto zu einer Schlagzeile.
 import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
-import { shrink } from './foto.js';
+import { answerFields, bindAnswers } from './antworten.js';
+import { photoField } from './foto.js';
 import { currentCode, here } from './platz.js';
+import { headlineForm } from './schlagzeile.js';
 
 const sips = (n) => (n === 1 ? 'einen Schluck' : `${n} Schlucke`);
 /** Wen eine Frage mit vier Antworten trifft, passend zu den Einstellungen. Der Autor setzt immer aus. */
@@ -16,7 +18,8 @@ function whoDrinks({ losers, sips: big, rest_sips: small }) {
 
 const KEY = 'quiz_entwurf';
 const PENALTIES = 'strafen';
-let open = null; // Nummer der Kategorie, 'strafen' oder null für die Übersicht
+const HEADLINE = 'schlagzeile';
+let open = null; // Nummer der Kategorie, 'strafen', 'schlagzeile' oder null für die Übersicht
 
 // Entwürfe überleben Neuladen und ein gesperrtes Handy.
 // Je Quiz eigene, die ohne Code stammen von vor Version 0.2.
@@ -28,9 +31,10 @@ const keep = (all) => { try { localStorage.setItem(place(), JSON.stringify(all))
 export const forgetDrafts = () => keep({});
 
 /** Entwürfe hängen an der Kategorie, nicht an der Nummer: Die kann sich mit den Einstellungen verschieben. */
-const slot = (s, item) => (item === PENALTIES ? item : `f:${s.tasks[item].category}`);
-const isDone = (s, item) => (item === PENALTIES ? Boolean(s.penalties.truth) : Boolean(s.tasks[item].question));
-const items = (s) => [...s.tasks.keys(), PENALTIES];
+const slot = (s, item) => (typeof item === 'string' ? item : `f:${s.tasks[item].category}`);
+const isDone = (s, item) => Boolean(item === PENALTIES ? s.penalties.truth : item === HEADLINE ? s.headline.image : s.tasks[item].question);
+const label = (s, item) => ({ [PENALTIES]: 'Wahrheit und Pflicht', [HEADLINE]: 'Foto zur Schlagzeile' }[item] ?? s.tasks[item].category);
+const items = (s) => [...s.tasks.keys(), PENALTIES, ...(s.headline ? [HEADLINE] : [])];
 const nextOpen = (s) => items(s).find((i) => !isDone(s, i)) ?? null;
 
 export function writingView({ root, state, moved, send }) {
@@ -47,14 +51,14 @@ function draw(root, s, send) {
       <h1 class="section-title">${s.ready ? 'Alles fertig' : 'Denk dir was aus'}</h1>
       <p class="body-copy">${s.ready ? (s.early ? 'Danke! Am Abend öffnest du einfach denselben Link oder scannst den QR-Code. Bis dahin kannst du noch etwas ändern.' : 'Sobald alle so weit sind, geht es los. Bis dahin kannst du noch etwas ändern.') : 'Es fehlt noch etwas.'}</p>
       <ul class="list">${list.map((i) => html`<li><button type="button" class="list-row" data-open="${i}">
-        <span class="grow list-row-title">${i === PENALTIES ? 'Wahrheit und Pflicht' : s.tasks[i].category}</span>
+        <span class="grow list-row-title">${label(s, i)}</span>
         <span class="badge ${isDone(s, i) ? 'badge--done' : ''}">${isDone(s, i) ? 'Fertig' : 'Offen'}</span></button></li>`)}</ul>
       <button type="button" class="btn is-big" data-picture>Dein Bild ändern</button>
     </div>`);
     $('.list', root).addEventListener('click', (e) => {
       const value = e.target.closest('[data-open]')?.dataset.open;
       if (!value) return;
-      open = value === PENALTIES ? value : Number(value);
+      open = [PENALTIES, HEADLINE].includes(value) ? value : Number(value);
       draw(root, s, send);
     });
     return;
@@ -62,6 +66,17 @@ function draw(root, s, send) {
 
   const step = `Schritt ${list.indexOf(open) + 1} von ${list.length}`;
   const saved = drafts()[slot(s, open)];
+  let q = null;
+  if (open === HEADLINE) {
+    headlineForm({
+      root, step, send, headline: s.headline, alcohol: s.me.alcohol,
+      draft: { get: () => saved, set: (value) => keep({ ...drafts(), [HEADLINE]: value }) },
+      onBack: () => { open = null; draw(root, s, send); },
+      onSaved: (headline) => { s.headline = headline; saveDone(root, s, send, HEADLINE); },
+    });
+    scrollTo(0, 0);
+    return;
+  }
   if (open === PENALTIES) {
     const p = saved ?? s.penalties;
     render(root, html`<div data-writing><form class="stack">
@@ -75,12 +90,13 @@ function draw(root, s, send) {
     </form></div>`);
   } else {
     const task = s.tasks[open];
-    const q = saved ?? task.question ?? { title: '', options: ['', '', '', ''], correct: 0, image: null };
+    q = saved ?? task.question ?? { title: '', options: ['', '', '', ''], correct: 0, image: null, number: task.price && s.estimates ? { unit: 'Euro' } : null };
     const kinds = [['wahl', 'Antworten'], ...(s.estimates ? [['zahl', 'Zahl']] : []), ...(s.polls ? [['stimmen', 'Abstimmung']] : [])];
     render(root, html`<div data-writing><form class="stack">
-      <p class="meta-label">${step}</p>
+      <p class="meta-label">${step}, Kategorie</p>
       <h1 class="section-title">${task.category}</h1>
       ${task.hint ? html`<p class="body-copy">${task.hint}</p>` : ''}
+      <p class="body-copy"><strong>Das ist nur das grobe Thema.</strong> Frag, was du willst: über dich, über jemand anderen oder ganz allgemein. Es muss nur ungefähr passen.</p>
       ${task.fixed ? html`<div class="stack stack--tight" data-fixed><p class="serif-heading">${task.fixed}</p><button type="button" class="btn" data-own>Eigene Frage schreiben</button></div>` : ''}
       <div class="field" data-title><label for="title">Deine Frage</label><textarea class="textarea" id="title" required maxlength="160">${q.title === task.fixed ? '' : q.title}</textarea>
         ${task.fixed ? html`<button type="button" class="btn" data-ready>Doch die fertige Frage</button>` : ''}</div>
@@ -89,11 +105,7 @@ function draw(root, s, send) {
       ${kinds.length > 1 ? html`<div class="seg-group is-wide" data-kinds role="group" aria-label="Art der Frage">${kinds.map(([key, label]) => html`<button type="button" data-kind="${key}">${label}</button>`)}</div>` : ''}
       <p class="body-copy" data-when="wahl">${whoDrinks(s.rules)}</p>
       <p class="body-copy" data-when="zahl">Alle schätzen. Wer am weitesten daneben liegt, trinkt ${sips(s.rules.sips)}. Wer am nächsten dran ist, bekommt die meisten Punkte. Du setzt aus.</p>
-      <fieldset class="field" data-when="wahl"><legend>Vier Antworten, markiere die richtige</legend>
-        <div class="stack stack--tight">${(q.options.length ? q.options : ['', '', '', '']).map((o, i) => html`<div class="write-option">
-          <label class="radio-box"><input type="radio" name="correct" value="${i}" ${q.correct === i ? html`checked` : ''} aria-label="Antwort ${i + 1} ist richtig"></label>
-          <textarea class="input" rows="1" data-option aria-label="Antwort ${i + 1}" placeholder="Antwort ${i + 1}" required maxlength="60" autocomplete="off">${o}</textarea></div>`)}</div>
-      </fieldset>
+      ${answerFields(q)}
       <fieldset class="field" data-when="zahl"><legend>Die richtige Zahl</legend>
         <div class="number-row"><input class="input" id="number" type="number" step="1" required autocomplete="off" aria-label="Zahl" placeholder="42" value="${q.number?.value}"><input class="input" id="unit" maxlength="20" autocomplete="off" aria-label="Einheit, zum Beispiel Kilometer" placeholder="Einheit, z. B. Kilometer" value="${q.number?.unit}"></div>
       </fieldset>
@@ -107,25 +119,18 @@ function draw(root, s, send) {
   const form = $('form', root);
   const mine = open;
   const key = slot(s, open);
-  let image = open === PENALTIES ? null : (saved ?? s.tasks[open].question)?.image ?? null;
-  const before = saved ?? s.tasks[open]?.question;
+  let image = q?.image ?? null;
+  const answers = q && bindAnswers(form, q);
+  const before = q;
   // Mit einer festen Frage braucht es nur Antworten, außer man will selbst eine schreiben.
   const fixed = s.tasks[open]?.fixed;
   let own = !fixed || Boolean(before?.poll || before?.number || (before?.title && before.title !== fixed));
   let kind = before?.poll ? 'stimmen' : before?.number ? 'zahl' : 'wahl';
   const read = () => (mine === PENALTIES
     ? { truth: $('#truth', form).value, dare: $('#dare', form).value }
-    : { title: own ? $('#title', form).value : fixed, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null, poll: kind === 'stimmen' });
+    : { title: own ? $('#title', form).value : fixed, ...answers.read(), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null, poll: kind === 'stimmen' });
   const remember = () => keep({ ...drafts(), [key]: read() });
   form.addEventListener('input', remember);
-  // Lange Antworten brechen um, das Feld wächst mit. Eine neue Zeile gibt es nicht.
-  const answers = [...form.querySelectorAll('[data-option]')];
-  const grow = () => {
-    for (const el of answers) el.style.setProperty('--lines', 'auto');
-    for (const el of answers) if (el.scrollHeight) el.style.setProperty('--lines', `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`);
-  };
-  for (const [i, el] of answers.entries()) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); answers[i + 1]?.focus(); } });
-  form.addEventListener('input', (e) => { if (e.target.matches('[data-option]')) grow(); });
   // Ausgeblendete Felder sind gesperrt, sonst hielten sie das Speichern auf.
   const syncKind = () => {
     for (const el of form.querySelectorAll('[data-when]')) { el.hidden = el.dataset.when !== kind; el.disabled = el.hidden; }
@@ -135,9 +140,9 @@ function draw(root, s, send) {
       title.disabled = !own;
       $('[data-title]', form).hidden = !own;
       for (const el of form.querySelectorAll('[data-fixed]')) el.hidden = own;
-      // Eine feste Frage hat immer vier Antworten.
+      // Zu einer festen Frage gehören immer Antworten zur Auswahl.
       for (const el of form.querySelectorAll('[data-kinds]')) el.hidden = !own;
-      grow();
+      answers.grow();
     }
     for (const b of form.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   };
@@ -153,42 +158,29 @@ function draw(root, s, send) {
       if (own) $('#title', form).focus();
     }
   });
-  if (mine !== PENALTIES) photoField(form, () => image, (id) => { image = id; remember(); }, send);
+  if (q) photoField({ form, input: $('#question-photo', form), add: 'Foto dazu', alt: 'Dein Foto zur Frage', get: () => image, set: (id) => { image = id; remember(); }, send });
   $('[data-back]', form).addEventListener('click', () => { open = null; draw(root, s, send); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = read();
-    const ok = await send(e.submitter, () => (mine === PENALTIES ? api.post(here('/mit/api/strafen'), body) : api.post(here('/mit/api/frage'), { slot: mine, ...body })));
+    const ok = await send(e.submitter, () => {
+      if (mine === PENALTIES) return api.post(here('/mit/api/strafen'), body);
+      if (kind === 'wahl') answers.check();
+      return api.post(here('/mit/api/frage'), { slot: mine, ...body });
+    });
     if (!ok || !form.isConnected) return;
-    const all = drafts();
-    delete all[key];
-    keep(all);
     // Der neue Stand vom Server kommt vielleicht erst gleich, hier gilt er schon.
     if (mine === PENALTIES) s.penalties = body; else s.tasks[mine].question = body;
-    s.ready = nextOpen(s) === null;
-    open = nextOpen(s);
-    draw(root, s, send);
+    saveDone(root, s, send, key);
   });
 }
 
-/** Foto zur Frage: aufnehmen oder aussuchen, ansehen, wieder entfernen. */
-function photoField(form, get, set, send) {
-  const [host, input] = [$('[data-photo]', form), $('#question-photo', form)];
-  const show = () => render(host, get()
-    ? html`<img class="photo" src="/mit/bild/${get()}?gross=1" alt="Dein Foto zur Frage"><button type="button" class="btn" data-drop>Foto entfernen</button>`
-    : html`<button type="button" class="btn" data-add>Foto dazu</button>`);
-  show();
-  host.addEventListener('click', (e) => {
-    if (e.target.closest('[data-add]')) input.click();
-    if (e.target.closest('[data-drop]')) { set(null); show(); }
-  });
-  input.addEventListener('change', async () => {
-    const [file] = input.files;
-    if (!file) return;
-    const btn = $('[data-add]', host);
-    btn.textContent = 'Foto wird gesendet';
-    await send(btn, async () => { set((await api.post(here('/mit/api/foto'), await shrink(file, { size: 1200 }))).image); });
-    input.value = '';
-    if (host.isConnected) show();
-  });
+/** Gespeichert: Der Entwurf kann weg, weiter mit dem, was noch fehlt. */
+function saveDone(root, s, send, key) {
+  const all = drafts();
+  delete all[key];
+  keep(all);
+  open = nextOpen(s);
+  s.ready = open === null;
+  draw(root, s, send);
 }

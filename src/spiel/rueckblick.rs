@@ -33,7 +33,7 @@ pub fn build(g: &Game) -> Value {
             let answer = match &q.number {
                 Some(n) => json!({ "number": n.value, "unit": n.unit }),
                 None if q.poll => json!({ "text": if q.elected.is_empty() { "Niemand".into() } else { q.elected.join(" und ") } }),
-                None => json!({ "text": q.options.get(q.correct) }),
+                None => json!({ "text": q.solution() }),
             };
             json!({ "title": q.title, "image": q.image, "author": q.author_name, "answer": answer, "asked": q.asked, "right": q.asked - q.wrong })
         })
@@ -43,8 +43,8 @@ pub fn build(g: &Game) -> Value {
 
 pub async fn save(db: &SqlitePool, token: &str, game: &Game, now: i64) -> anyhow::Result<()> {
     let data = build(game);
-    // Beweisfotos bleiben in der Runde, der Link geht vielleicht an mehr Leute.
-    let private: HashSet<&String> = game.slides().map(|s| s.1).collect();
+    // Beweisfotos und die zu Schlagzeilen bleiben in der Runde, der Link geht vielleicht an mehr Leute.
+    let private: HashSet<&String> = game.slides().map(|s| s.1).chain(game.players.iter().filter_map(|p| p.headline.as_ref()?.image.as_ref())).collect();
     let images: HashSet<&String> = game.images().filter(|i| !private.contains(i)).collect();
     // Gibt es das Konto nicht mehr, wird nichts geschrieben.
     sqlx::query("INSERT OR IGNORE INTO recaps (token, user_id, data, images, players, created_at) SELECT ?1, id, ?2, ?3, ?4, ?5 FROM users WHERE id = ?6")

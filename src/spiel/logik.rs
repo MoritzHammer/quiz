@@ -11,6 +11,8 @@ mod kategorien;
 mod name;
 mod pause;
 mod preise;
+mod regeln;
+mod schlagzeile;
 mod schreiben;
 mod standardfrage;
 mod strafe;
@@ -19,6 +21,8 @@ mod zuschauer;
 mod zwischenspiel;
 
 pub use pause::Pause;
+pub use regeln::Rules;
+pub use schlagzeile::Headline;
 pub use wette::STAKES;
 pub use zuschauer::{Proof, Reaction};
 pub use zwischenspiel::{Duelist, Event, HouseRule};
@@ -69,6 +73,9 @@ pub enum Phase {
     Duellende,
     /// Etwas Zufälliges für alle.
     Ereignis,
+    /// Ein Foto mit seiner Schlagzeile, alle anderen geben Daumen hoch oder runter. Danach das Urteil.
+    Schlagzeile,
+    Daumen,
     Rangliste,
     /// Die Beweisfotos des Abends.
     Diashow,
@@ -84,66 +91,6 @@ pub enum Penalty {
     Trinken,
     /// Kleine Aufgabe statt Trinken, für alle ohne Alkohol. Man wählt sie nicht, sie steckt in `Trinken`.
     Ersatz,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Rules {
-    /// So viele Kategorien werden gespielt, die ersten der Liste. Siehe `choose_categories`.
-    pub rounds: usize,
-    /// So viele Fragen denkt sich jeder aus, jede in einer anderen Kategorie.
-    pub per_player: usize,
-    /// So viele Fragen werden höchstens gespielt, 0 heißt alle.
-    pub questions: usize,
-    /// So viele Falschtipper bekommen je Frage eine Strafe, ausgelost. `MAX_PLAYERS` heißt: alle.
-    pub losers: usize,
-    /// So viel trinkt, wer Wahrheit und Pflicht nicht will.
-    pub sips: u32,
-    /// So viel trinken die übrigen Falschtipper sofort.
-    pub rest_sips: u32,
-    pub seconds: i64,
-    /// Gruppen-Urteil: Die anderen stimmen ab, ob Wahrheit oder Pflicht geschafft ist.
-    pub vote: bool,
-    /// Jeder darf einmal am Abend seine Strafe weitergeben.
-    pub joker: bool,
-    /// Die letzte Frage zählt doppelt.
-    pub finale: bool,
-    pub prizes: bool,
-    /// Pause mit Countdown kurz vor Mitternacht.
-    pub midnight: bool,
-    /// Fragen schon vor dem Abend schreiben: Wer beitritt, bekommt gleich seine Aufträge.
-    pub early: bool,
-    /// Statt vier Antworten darf man auch nach einer Zahl fragen.
-    pub estimates: bool,
-    /// Abstimmungen: Alle wählen jemanden aus der Runde, wer die meisten Stimmen hat, trinkt und bekommt Punkte.
-    pub polls: bool,
-    /// Im Schnitt alle so viele Fragen eine Überraschung, 0 heißt nie. Welche, sagen `duels` und `events`.
-    pub surprises: u32,
-    pub duels: bool,
-    pub events: bool,
-    /// Je Kategorie zwei Trinkpartner: Trinkt der eine, trinkt der andere mit.
-    pub partners: bool,
-    /// Wetten: 0 nie, 1 einmal je Kategorie, 2 vor jeder Frage.
-    pub bets: u8,
-    /// Emojis vom Handy fliegen über den großen Bildschirm.
-    pub reactions: bool,
-    /// So viele Teams, 0 heißt jeder für sich.
-    pub teams: u8,
-    /// Beweisfotos von Pflichtaufgaben, am Ende eine Diashow.
-    pub proofs: bool,
-}
-
-impl Default for Rules {
-    fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, polls: true, surprises: 5, duels: true, events: true, partners: true, bets: 1, reactions: true, teams: 0, proofs: false }
-    }
-}
-
-impl Rules {
-    fn check(self, categories: usize) -> AppResult<Self> {
-        let ok = (1..=categories).contains(&self.rounds) && (1..=5).contains(&self.per_player) && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds) && self.surprises <= 50 && self.bets <= 2 && matches!(self.teams, 0 | 2..=4);
-        if ok { Ok(self) } else { Err(AppError::bad("Diese Regeln gehen nicht.")) }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +110,9 @@ pub struct Question {
     pub title: String,
     pub options: Vec<String>,
     pub correct: usize,
+    /// Weitere richtige Antworten. Dann zählt nur, wer genau alle richtigen wählt.
+    #[serde(default)]
+    pub also: Vec<usize>,
     /// Foto zur Frage, Schlüssel aus `Images`.
     #[serde(default)]
     pub image: Option<String>,
@@ -189,11 +139,13 @@ pub struct Task {
     pub question: Option<Draft>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     pub title: String,
     pub options: Vec<String>,
     pub correct: usize,
+    #[serde(default)]
+    pub also: Vec<usize>,
     #[serde(default)]
     pub image: Option<String>,
     #[serde(default)]
@@ -226,7 +178,7 @@ pub struct Choice {
     pub text: String,
 }
 
-/// `value` ist die Nummer der Antwort, bei einer Schätzfrage die geschätzte Zahl, bei einer Abstimmung die gewählte Person.
+/// `value` ist die Nummer der Antwort, bei mehreren richtigen eine Bitmaske der gewählten, bei einer Schätzfrage die geschätzte Zahl, bei einer Abstimmung die gewählte Person.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Answer {
     pub value: i64,
@@ -250,6 +202,8 @@ pub struct Player {
     pub tasks: Vec<Task>,
     pub truth: String,
     pub dare: String,
+    /// Fehlt, wenn ohne Schlagzeilen gespielt wird oder jemand erst nach dem Schreiben kam.
+    pub headline: Option<Headline>,
     pub answer: Option<Answer>,
     pub right: bool,
     pub gained: u32,
@@ -291,7 +245,7 @@ impl Player {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.tasks.iter().all(|t| t.question.is_some()) && !self.truth.is_empty() && !self.dare.is_empty()
+        self.tasks.iter().all(|t| t.question.is_some()) && !self.truth.is_empty() && !self.dare.is_empty() && self.headline.as_ref().is_none_or(|h| h.image.is_some())
     }
 }
 
@@ -351,6 +305,11 @@ pub struct Game {
     pub pair: Vec<u32>,
     #[serde(default)]
     pub proofs: Vec<Proof>,
+    /// Vorrat an Schlagzeilen, und wessen Foto gerade zu sehen ist.
+    #[serde(default)]
+    pub headlines: Vec<String>,
+    #[serde(default)]
+    pub spotlight: Option<u32>,
     /// Die letzten Emojis und wie viele es insgesamt waren. Gehen bei einem Neustart verloren, das merkt niemand.
     #[serde(skip)]
     pub reactions: Vec<Reaction>,
@@ -394,7 +353,7 @@ impl Game {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
             passed_by: None, paused: None, midnight: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
-            pair: Vec::new(), proofs: Vec::new(), reactions: Vec::new(), reacted: 0, dares, next_id: 1,
+            pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
     }
 
@@ -529,6 +488,10 @@ impl Game {
             self.step += 1;
             self.proceed(self.paused.as_ref().map_or(now, |p| p.at));
         }
+        if self.spotlight == Some(id) {
+            self.step += 1;
+            self.go_on(self.paused.as_ref().map_or(now, |p| p.at));
+        }
         if self.pair.contains(&id) {
             self.pair.clear();
             if self.phase == Phase::Partner {
@@ -574,11 +537,11 @@ impl Game {
             Phase::Schreiben => self.collect()?,
             Phase::Partner => self.phase = Phase::Kategorie,
             Phase::Kategorie => self.begin_question(now),
-            Phase::Wette | Phase::Frage | Phase::Tippen => { self.close(now); return Ok(()); }
+            Phase::Wette | Phase::Frage | Phase::Tippen | Phase::Schlagzeile => { self.close(now); return Ok(()); }
             Phase::Duell => self.start_duel(now),
             Phase::Duellende | Phase::Ereignis => self.proceed(now),
             Phase::Ergebnis if self.victims.len() > 1 => self.phase = Phase::Auslosung,
-            Phase::Prost => self.go_on(now),
+            Phase::Prost | Phase::Daumen => self.go_on(now),
             Phase::Ergebnis | Phase::Auslosung if self.victims.is_empty() => self.after_penalties(now),
             Phase::Ergebnis | Phase::Auslosung => self.phase = Phase::Strafe,
             Phase::Strafe => self.punish(now),

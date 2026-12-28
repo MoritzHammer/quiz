@@ -2,10 +2,39 @@
 
 use bauhaus_kit::{AppError, AppResult};
 
-use super::{shuffle, Answer, Game, Phase, Player, AUTHOR, MAX_NUMBER, READING_MS};
+use super::{shuffle, Answer, Game, Phase, Player, Question, AUTHOR, MAX_NUMBER, READING_MS};
 
 /// Eine Zahl zu tippen oder jemanden aus der Runde zu suchen, dauert länger als ein Druck.
 const TYPING_MS: i64 = 10_000;
+
+impl Question {
+    /// Alle richtigen Antworten.
+    pub fn corrects(&self) -> Vec<usize> {
+        let mut all: Vec<usize> = self.also.iter().copied().chain([self.correct]).collect();
+        all.sort();
+        all
+    }
+
+    pub fn is_multi(&self) -> bool {
+        !self.also.is_empty()
+    }
+
+    /// Die richtigen Antworten in Worten.
+    pub fn solution(&self) -> String {
+        self.corrects().iter().filter_map(|i| self.options.get(*i)).map(String::as_str).collect::<Vec<_>>().join(" und ")
+    }
+
+    fn is_answer(&self, value: i64) -> bool {
+        let n = self.options.len();
+        if self.is_multi() { (1..1 << n).contains(&value) } else { (0..n as i64).contains(&value) }
+    }
+
+    /// Bei mehreren richtigen zählt nur genau diese Auswahl.
+    fn is_right(&self, value: i64) -> bool {
+        let wanted = if self.is_multi() { self.corrects().iter().map(|i| 1 << i).sum() } else { self.correct as i64 };
+        value == wanted
+    }
+}
 
 impl Game {
     /// Eine Antwort gilt einmal und nur für die Frage, die gerade offen ist. Die eigene Frage beantwortet man nicht.
@@ -18,7 +47,7 @@ impl Game {
             return Err(AppError::Conflict("Noch nicht, erst lesen.".into()));
         }
         let q = &self.questions[self.index];
-        let ok = if q.poll { self.players.iter().any(|p| i64::from(p.id) == value) } else if q.number.is_some() { value.abs() <= MAX_NUMBER } else { (0..4).contains(&value) };
+        let ok = if q.poll { self.players.iter().any(|p| i64::from(p.id) == value) } else if q.number.is_some() { value.abs() <= MAX_NUMBER } else { q.is_answer(value) };
         if !ok {
             return Err(AppError::bad("Diese Antwort gibt es nicht."));
         }
@@ -39,7 +68,7 @@ impl Game {
 
     /// Zeit abgelaufen, oder alle Verbundenen haben geantwortet. Wessen Handy schläft, der hält niemanden auf.
     pub fn is_due(&self, now: i64) -> bool {
-        if self.duel_is_over(now) || self.bets_are_in(now) {
+        if self.duel_is_over(now) || self.bets_are_in(now) || self.is_judged() {
             return true;
         }
         if self.phase != Phase::Frage || self.paused.is_some() {
@@ -76,6 +105,9 @@ impl Game {
         if self.phase == Phase::Tippen {
             return self.close_duel();
         }
+        if self.phase == Phase::Schlagzeile {
+            return self.close_headline();
+        }
         self.phase = Phase::Ergebnis;
         if self.question().is_some_and(|q| q.poll) {
             return self.close_poll();
@@ -83,11 +115,12 @@ impl Game {
         if let Some(solution) = self.question().and_then(|q| q.number.as_ref()).map(|n| n.value) {
             return self.close_estimate(solution);
         }
-        let (correct, author) = (self.questions[self.index].correct, self.questions[self.index].author);
+        let question = self.questions[self.index].clone();
+        let author = question.author;
         let (opens_at, limit) = (self.opens_at, (self.ends_at - self.opens_at).max(1) as f64);
         let factor = if self.is_double() { 2 } else { 1 };
         for p in self.players.iter_mut().filter(|p| p.id != author) {
-            match p.answer.filter(|a| a.value == correct as i64) {
+            match p.answer.filter(|a| question.is_right(a.value)) {
                 Some(a) => {
                     let left = 1.0 - (a.at - opens_at) as f64 / limit;
                     p.right = true;

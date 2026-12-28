@@ -42,6 +42,8 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/antwort", post(answer))
         .route("/mit/api/frage", post(question))
         .route("/mit/api/strafen", post(penalties))
+        .route("/mit/api/schlagzeile", post(headline))
+        .route("/mit/api/schlagzeile/neu", post(redraw))
         .route("/mit/api/strafe", post(choose))
         .route("/mit/api/duell", post(tap))
         .route("/mit/api/joker", post(joker))
@@ -136,7 +138,7 @@ async fn rules(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Sock
     };
     let rules = spiele.read(&code, |g| {
         let early = g.rules.early && matches!(g.phase, Phase::Lobby);
-        Some(json!({ "name": g.name, "early": early, "polls": g.rules.polls, "losers": g.rules.losers, "rest_sips": g.rules.rest_sips }))
+        Some(json!({ "name": g.name, "early": early, "polls": g.rules.polls, "headlines": g.rules.headlines, "losers": g.rules.losers, "rest_sips": g.rules.rest_sips }))
     });
     Ok(Json(json!(rules)))
 }
@@ -278,6 +280,24 @@ async fn penalties(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(i
 }
 
 #[derive(Deserialize)]
+struct HeadlineInput {
+    image: String,
+    #[serde(default)]
+    text: String,
+}
+
+async fn headline(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<HeadlineInput>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.write_headline(&token, input.image, &input.text))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn redraw(State(spiele): State<Spiele>, Seat(code, token): Seat) -> AppResult<Json<Value>> {
+    spiele.refresh_headlines(&code).await?;
+    let title = spiele.change(&code, |g| g.redraw_headline(&token))?;
+    Ok(Json(json!({ "title": title })))
+}
+
+#[derive(Deserialize)]
 struct AnswerInput {
     step: u32,
     value: i64,
@@ -373,7 +393,7 @@ fn view(g: &Game, p: &Player) -> Value {
         "sips": g.sips(), "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len(), "team": p.team },
         "reactions": g.rules.reactions, "mate": g.mate(p.id).and_then(|id| g.player(id)).map(|m| &m.name),
     });
-    if matches!(g.phase, Phase::Duellende | Phase::Prost | Phase::Rangliste) {
+    if matches!(g.phase, Phase::Daumen | Phase::Duellende | Phase::Prost | Phase::Rangliste) {
         out["me"]["sips_now"] = json!(p.sips_now);
         out["me"]["task_now"] = json!(p.task_now);
         out["me"]["joined"] = json!(p.joined);
@@ -388,9 +408,12 @@ fn view(g: &Game, p: &Player) -> Value {
         out["early"] = json!(g.phase == Phase::Lobby);
         out["tasks"] = p.tasks.iter().map(|t| {
             let c = &g.categories[t.category];
-            json!({ "category": c.title, "hint": c.hint, "question": t.question, "fixed": c.fixed_question(&p.name) })
+            json!({ "category": c.title, "hint": c.hint, "question": t.question, "fixed": c.fixed_question(&p.name), "price": c.is_about_prices() })
         }).collect();
         out["penalties"] = json!({ "truth": p.truth, "dare": p.dare });
+        if let Some(h) = p.headline.as_ref().filter(|_| g.rules.headlines) {
+            out["headline"] = json!({ "title": h.headline(&p.name), "image": h.image, "text": h.text });
+        }
         out["ready"] = json!(p.is_ready());
         return out;
     }
@@ -399,6 +422,11 @@ fn view(g: &Game, p: &Player) -> Value {
     }
     if g.phase == Phase::Ereignis {
         out["event"] = json!(g.event);
+    }
+    if let Some((who, h)) = g.on_stage() {
+        out["headline"] = json!({ "name": who.name, "avatar": who.avatar, "face": who.image, "title": h.headline(&who.name), "text": h.text, "image": h.image, "up": h.up, "down": h.down, "points": h.points, "mine": who.id == p.id });
+        out["headline"]["vote"] = json!(g.votes.iter().find(|v| v.0 == p.id).map(|v| v.1));
+        return out;
     }
     let Some(q) = g.question() else { return out };
     out["category"] = json!(g.categories[q.category].title);
@@ -410,14 +438,14 @@ fn view(g: &Game, p: &Player) -> Value {
             out["bet"] = json!({ "mine": mine, "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some(), "poll": q.poll });
         }
         Phase::Frage => {
-            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine, "author": author });
+            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "multi": q.is_multi(), "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine, "author": author });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             if q.poll {
                 out["people"] = g.players.iter().filter(|o| o.id != p.id).map(|o| json!({ "id": o.id, "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
             }
         }
         Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {
-            out["question"] = json!({ "title": q.title, "solution": q.options.get(q.correct), "number": q.number, "poll": q.poll, "elected": q.elected, "mine": mine, "author": author });
+            out["question"] = json!({ "title": q.title, "solution": q.solution(), "number": q.number, "poll": q.poll, "elected": q.elected, "mine": mine, "author": author });
             out["me"]["right"] = json!(p.right);
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             out["me"]["gained"] = json!(p.gained);

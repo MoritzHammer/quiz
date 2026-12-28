@@ -29,6 +29,8 @@ use logik::Game;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::karten;
+
 const TICK: Duration = Duration::from_millis(200);
 /// So viele Quizze darf ein Nutzer gleichzeitig offen haben.
 const MAX_GAMES: usize = 10;
@@ -69,8 +71,10 @@ impl Spiele {
         let mut games = HashMap::new();
         for (state, touched) in rows {
             // Lieber gar nicht starten als ohne das Spiel: Sonst löscht die Nacht seine Fotos, und ein neues Spiel überschreibt es.
-            let game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
-            games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty: false, touched });
+            let mut game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
+            // Kam die Schlagzeile erst mit einem Update dazu, bekommen sie auch alle, die schon fertig geschrieben haben.
+            let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id).await?);
+            games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty, touched });
         }
         Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
     }
@@ -192,6 +196,16 @@ impl Spiele {
 
     fn read<T>(&self, code: &str, look: impl FnOnce(&Game) -> Option<T>) -> Option<T> {
         self.lock().get(code).and_then(|e| look(&e.game))
+    }
+
+    /// Übernimmt den Vorrat an Schlagzeilen aus den Karten, die der Spielleiter inzwischen geändert haben kann.
+    async fn refresh_headlines(&self, code: &str) -> AppResult<()> {
+        let Some(user_id) = self.read(code, |g| Some(g.user_id)) else { return Ok(()) };
+        let pool = karten::headlines(&self.kit.db, user_id).await?;
+        self.change(code, |g| {
+            g.hand_out_headlines(pool);
+            Ok(())
+        })
     }
 
     fn pictures(&self) -> HashSet<String> {

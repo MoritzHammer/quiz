@@ -107,6 +107,7 @@ const switches = [
   ['prizes', 'Preise vor der Siegerehrung'],
   ['estimates', 'Schätzfragen erlauben: Wer am weitesten daneben liegt, trinkt'],
   ['polls', 'Abstimmungen erlauben: Wer die meisten Stimmen bekommt, trinkt und kassiert Punkte'],
+  ['headlines', 'Schlagzeilen: Jeder lädt ein Foto zu einer Überschrift hoch, zwischen den Fragen wird abgestimmt'],
   ['duels', 'Überraschung: Duell im Schnelltippen'],
   ['events', 'Überraschung: alle trinken, neue Regel oder doppelte Strafe'],
   ['partners', 'Trinkpartner: Zwei Ausgeloste trinken bis zur nächsten Kategorie zusammen'],

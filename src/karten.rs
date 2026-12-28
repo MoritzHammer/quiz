@@ -11,11 +11,11 @@ use axum::{
 };
 use bauhaus_kit::{begin_write, csv_download, json_download, AppError, AppResult, CurrentUser, ImportFile, Importer, Kit};
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteConnection;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::spiel::logik::{Category, Penalty};
 
-const KINDS: [&str; 4] = ["kategorie", "wahrheit", "pflicht", "ersatz"];
+const KINDS: [&str; 5] = ["kategorie", "wahrheit", "pflicht", "ersatz", "schlagzeile"];
 /// Was ein neuer Nutzer vorfindet.
 const START: &str = include_str!("karten.json");
 
@@ -68,7 +68,7 @@ impl CardInput {
         let max = if kind == "kategorie" { 40 } else { 160 };
         let title = clean(&self.title);
         if !KINDS.contains(&kind.as_str()) {
-            return Err(AppError::bad("Die Art ist Kategorie, Wahrheit, Pflicht oder Ersatz."));
+            return Err(AppError::bad("Die Art ist Kategorie, Wahrheit, Pflicht, Ersatz oder Schlagzeile."));
         }
         if title.is_empty() || title.chars().count() > max {
             return Err(AppError::bad(format!("Der Text braucht 1 bis {max} Zeichen.")));
@@ -115,10 +115,11 @@ pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>
             "wahrheit" => dares.push((Penalty::Wahrheit, c.title)),
             "pflicht" => dares.push((Penalty::Pflicht, c.title)),
             "ersatz" => dares.push((Penalty::Ersatz, c.title)),
-            _ => {
+            "kategorie" => {
                 if c.chosen { chosen.push(c.title.clone()); }
                 categories.push(Category { title: c.title, hint: c.hint, question: Some(c.question) });
             }
+            _ => {}
         }
     }
     if !dares.iter().any(|d| d.0 == Penalty::Ersatz) {
@@ -126,6 +127,15 @@ pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>
         dares.extend(start.into_iter().filter(|c| c.kind == "ersatz").map(|c| (Penalty::Ersatz, c.title)));
     }
     Ok((categories, chosen, dares))
+}
+
+/// Vorrat an Schlagzeilen. Hat der Spielleiter alle gelöscht, gelten die aus dem Startsatz. Abschalten geht in den Einstellungen.
+pub async fn headlines(db: &SqlitePool, user_id: i64) -> anyhow::Result<Vec<String>> {
+    let own: Vec<String> = sqlx::query_scalar("SELECT title FROM cards WHERE user_id = ? AND kind = 'schlagzeile' AND deleted_at IS NULL ORDER BY id").bind(user_id).fetch_all(db).await?;
+    if !own.is_empty() {
+        return Ok(own);
+    }
+    Ok(serde_json::from_str::<Vec<CardInput>>(START)?.into_iter().filter(|c| c.kind == "schlagzeile").map(|c| c.title).collect())
 }
 
 /// Merkt sich die Auswahl für das nächste Spiel.
@@ -235,7 +245,7 @@ mod tests {
         let (_, app, ..) = crate::build(config("start")).await.unwrap();
         let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
         let count = |kind: &str| cards.as_array().unwrap().iter().filter(|c| c["kind"] == kind).count();
-        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht"), count("ersatz")), (20, 20, 20, 20));
+        assert_eq!((count("kategorie"), count("wahrheit"), count("pflicht"), count("ersatz"), count("schlagzeile")), (21, 20, 20, 20, 34));
         assert_eq!(cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie" && c["chosen"] == true).count(), 10);
         for c in cards.as_array().unwrap() {
             assert_eq!(call(&app, "alice", "DELETE", &format!("/api/karten/{}", c["id"]), None).await.0, 204);
@@ -249,12 +259,12 @@ mod tests {
     async fn zweiter_nutzer_kommt_nicht_an_fremde_daten() {
         let (_, app, ..) = crate::build(config("isolation")).await.unwrap();
         call(&app, "alice", "GET", "/api/karten", None).await;
-        assert_eq!(call(&app, "alice", "POST", "/api/karten", Some(json!({ "kind": "wahrheit", "title": "Geheim" }))).await.0, 204);
+        assert_eq!(call(&app, "alice", "POST", "/api/karten", Some(json!({ "kind": "wahrheit", "title": "Nur für Alice" }))).await.0, 204);
         let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
         let path = format!("/api/karten/{}", cards.as_array().unwrap().last().unwrap()["id"]);
 
         let (_, export) = call(&app, "bob", "GET", "/api/export.json", None).await;
-        assert!(!export.to_string().contains("Geheim"));
+        assert!(!export.to_string().contains("Nur für Alice"));
         assert_eq!(call(&app, "bob", "PUT", &path, Some(json!({ "kind": "wahrheit", "title": "x" }))).await.0, 404);
         assert_eq!(call(&app, "bob", "DELETE", &path, None).await.0, 404);
         assert_eq!(call(&app, "alice", "DELETE", &path, None).await.0, 204);
@@ -273,6 +283,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn vorhandene_konten_bekommen_dieselben_neuen_karten() {
+        let update = include_str!("../migrations/0007_schlagzeilen.sql");
+        let cards: Vec<serde_json::Value> = serde_json::from_str(super::START).unwrap();
+        let headlines: Vec<_> = cards.iter().filter(|c| c["kind"] == "schlagzeile").map(|c| c["title"].as_str().unwrap()).collect();
+        assert_eq!(headlines.len(), update.matches("\n    ('").count());
+        assert!(headlines.iter().all(|h| update.contains(&format!("('{h}')"))));
+        let price = cards.iter().find(|c| c["title"] == "Preis schätzen").unwrap();
+        assert!(update.contains(price["hint"].as_str().unwrap()) && price["chosen"] == false);
+    }
+
     /// Stellt den Stand vor der Migration nach und lässt sie noch einmal laufen.
     #[tokio::test]
     async fn neue_kategorien_kommen_auch_in_ein_offenes_spiel() {
@@ -282,6 +303,7 @@ mod tests {
             "DELETE FROM cards WHERE kind = 'kategorie' AND chosen = 1;
              UPDATE cards SET title = 'Unser Jahr 2026' WHERE title = 'Unser Jahr';
              UPDATE cards SET hint = 'Von mir geändert' WHERE title = 'Verborgene Talente';
+             DELETE FROM cards WHERE title = 'Preis schätzen';
              ALTER TABLE cards DROP COLUMN chosen;",
         )
         .execute(&kit.db)

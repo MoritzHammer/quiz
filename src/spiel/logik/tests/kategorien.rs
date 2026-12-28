@@ -4,7 +4,7 @@ use super::*;
 fn auswahl_verliert_keine_fragen() {
     let mut g = lobby(2);
     g.set_rules(Rules { per_player: 2, early: true, ..g.rules }).unwrap();
-    let d = Draft { title: "Schon da".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 0, image: None, number: None, poll: false };
+    let d = Draft { title: "Schon da".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 0, ..Draft::default() };
     g.write_question("t1", 0, d).unwrap();
     let kept = g.categories[g.players[0].tasks[0].category].title.clone();
     let wanted: Vec<String> = g.categories.iter().map(|c| c.title.clone()).filter(|t| *t != kept).take(3).collect();

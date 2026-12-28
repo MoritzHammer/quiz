@@ -5,7 +5,7 @@ fn polling(bets: u8) -> Game {
     let mut g = lobby(4);
     g.set_rules(Rules { rounds: 1, per_player: 1, surprises: 0, partners: false, bets, sips: 3, ..Rules::default() }).unwrap();
     explain(&mut g);
-    let d = Draft { title: "Wer von uns?".into(), options: vec![], correct: 0, image: None, number: None, poll: true };
+    let d = Draft { title: "Wer von uns?".into(), poll: true, ..Draft::default() };
     g.write_question("t1", 0, d).unwrap();
     for p in &mut g.players { p.online = 1; p.score = 1000; }
     step(&mut g, 0);
@@ -58,6 +58,6 @@ fn abstimmungen_lassen_sich_abschalten() {
     let mut g = lobby(2);
     g.set_rules(Rules { polls: false, ..Rules::default() }).unwrap();
     explain(&mut g);
-    let d = Draft { title: "Wer?".into(), options: vec![], correct: 0, image: None, number: None, poll: true };
+    let d = Draft { title: "Wer?".into(), poll: true, ..Draft::default() };
     assert!(g.write_question("t1", 0, d).is_err());
 }

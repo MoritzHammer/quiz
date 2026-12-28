@@ -59,6 +59,7 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     game.rename(&input.name)?;
     game.midnight = input.midnight;
     game.choose_categories(chosen)?;
+    game.headlines = karten::headlines(&spiele.kit.db, user.id).await?;
     let code = spiele.insert(user.id, |code| {
         game.code = code;
         game
@@ -234,6 +235,13 @@ fn view(g: &Game, link: &str) -> Value {
         out["glasses"] = glasses(g);
         return out;
     }
+    if let Some((p, h)) = g.on_stage() {
+        out["headline"] = json!({ "id": p.id, "title": h.headline(&p.name), "text": h.text, "image": h.image, "up": h.up, "down": h.down, "points": h.points, "voted": g.votes.len(), "of": g.players.len() - 1 });
+        if g.phase == Phase::Daumen {
+            out["glasses"] = glasses(g);
+        }
+        return out;
+    }
     let Some(q) = g.question() else { return out };
     let category = &g.categories[q.category];
     out["category"] = json!({ "title": category.title, "hint": category.hint, "questions": g.questions.iter().filter(|o| o.category == q.category).count() });
@@ -245,13 +253,13 @@ fn view(g: &Game, link: &str) -> Value {
         return out;
     }
     let guessers = || g.players.iter().filter(|p| !g.sits_out(p.id));
-    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit), "author": q.author_name, "author_id": q.author });
+    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "multi": q.is_multi(), "unit": q.number.as_ref().map(|n| &n.unit), "author": q.author_name, "author_id": q.author });
     out["answered"] = json!(guessers().filter(|p| p.answer.is_some()).count());
     out["guessers"] = json!(guessers().count());
     if g.phase == Phase::Frage {
         return out;
     }
-    out["question"]["correct"] = json!(q.correct);
+    out["question"]["corrects"] = json!(q.corrects());
     out["question"]["number"] = json!(q.number.as_ref().map(|n| n.value));
     if q.poll {
         let (who, votes) = g.elected();

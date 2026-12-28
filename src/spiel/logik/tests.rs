@@ -3,6 +3,7 @@ use super::*;
 mod abstimmung;
 mod kategorien;
 mod runde;
+mod schlagzeile;
 
 fn lobby(players: usize) -> Game {
     let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new(), question: None }).collect();
@@ -28,7 +29,7 @@ fn write_all(g: &mut Game) {
     for i in 1..=g.players.len() {
         let token = format!("t{i}");
         for slot in 0..g.by_token(&token).unwrap().tasks.len() {
-            let d = Draft { title: format!("Frage {i}/{slot}"), options: ["richtig", "b", "c", "d"].map(String::from).to_vec(), correct: 0, image: None, number: None, poll: false };
+            let d = Draft { title: format!("Frage {i}/{slot}"), options: ["richtig", "b", "c", "d"].map(String::from).to_vec(), correct: 0, ..Draft::default() };
             g.write_question(&token, slot, d).unwrap();
         }
         g.write_penalty(&token, &format!("W{i}"), &format!("P{i}")).unwrap();
@@ -111,7 +112,7 @@ fn kategorien_sind_gleich_verteilt_und_je_spieler_verschieden() {
 #[test]
 fn fragen_werden_geprueft_und_gemischt() {
     let mut g = lobby(2);
-    let d = |options: [&str; 4], correct| Draft { title: "?".into(), options: options.map(String::from).to_vec(), correct, image: None, number: None, poll: false };
+    let d = |options: [&str; 4], correct| Draft { title: "?".into(), options: options.map(String::from).to_vec(), correct, ..Draft::default() };
     assert!(g.write_question("t1", 0, d(["a", "b", "c", "d"], 0)).is_err(), "noch nicht dran");
     explain(&mut g);
     assert!(g.write_question("t1", 0, d(["a", "A ", "c", "d"], 0)).is_err());
@@ -455,7 +456,7 @@ fn letzte_frage_zaehlt_doppelt_und_dann_kommen_die_preise() {
 #[test]
 fn vorab_schreiben_behaelt_was_fertig_ist() {
     let mut g = lobby(2);
-    let d = || Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: None, number: None, poll: false };
+    let d = || Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, ..Draft::default() };
     assert!(g.write_question("t1", 0, d()).is_err(), "nur wenn es eingestellt ist");
     g.set_rules(Rules { early: true, per_player: 3, ..Rules::default() }).unwrap();
     g.join("t3".into(), "Spät", true, 0).unwrap();
@@ -474,7 +475,7 @@ fn vorab_schreiben_behaelt_was_fertig_ist() {
 fn fotos_nur_aus_dem_eigenen_vorrat() {
     let mut g = lobby(2);
     explain(&mut g);
-    let d = Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: Some("foto".into()), number: None, poll: false };
+    let d = Draft { title: "?".into(), options: ["a", "b", "c", "d"].map(String::from).to_vec(), correct: 1, image: Some("foto".into()), ..Draft::default() };
     assert!(g.write_question("t1", 0, d.clone()).is_err());
     g.players[0].uploads.push("foto".into());
     g.write_question("t1", 0, d).unwrap();
@@ -489,7 +490,7 @@ fn estimating() -> (Game, Vec<String>) {
     g.set_rules(Rules { rounds: 1, per_player: 1, vote: false, surprises: 0, partners: false, bets: 0, sips: 3, ..Rules::default() }).unwrap();
     explain(&mut g);
     for i in 1..=5 {
-        let d = Draft { title: "Wie viele?".into(), options: vec![], correct: 0, image: None, number: Some(Number { value: 100, unit: " Stück ".into() }), poll: false };
+        let d = Draft { title: "Wie viele?".into(), number: Some(Number { value: 100, unit: " Stück ".into() }), ..Draft::default() };
         g.write_question(&format!("t{i}"), 0, d).unwrap();
     }
     step(&mut g, 0);
@@ -529,7 +530,7 @@ fn schaetzfragen_lassen_sich_abschalten() {
     let mut g = lobby(2);
     g.set_rules(Rules { estimates: false, ..Rules::default() }).unwrap();
     explain(&mut g);
-    let d = Draft { title: "?".into(), options: vec![], correct: 0, image: None, number: Some(Number { value: 1, unit: String::new() }), poll: false };
+    let d = Draft { title: "?".into(), number: Some(Number { value: 1, unit: String::new() }), ..Draft::default() };
     assert!(g.write_question("t1", 0, d).is_err());
 }
 

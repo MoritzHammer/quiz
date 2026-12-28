@@ -52,6 +52,9 @@ impl Game {
 
     /// Geschafft oder nicht? Bis alle geurteilt haben, darf man seine Meinung ändern.
     pub fn vote(&mut self, token: &str, step: u32, ok: bool) -> AppResult<()> {
+        if self.phase == Phase::Schlagzeile {
+            return self.thumb(token, step, ok);
+        }
         self.in_penalty(step)?;
         let id = self.by_token(token).ok_or(AppError::NotFound)?.id;
         if !self.is_voting() || self.victims.first() == Some(&id) {
@@ -152,8 +155,11 @@ impl Game {
         if self.somebody_drinks() { self.phase = Phase::Prost } else { self.go_on(now) }
     }
 
-    /// Vielleicht eine Überraschung, dann gleich die nächste Frage, am Ende der Kategorie die Rangliste. Nach der allerletzten Frage verrät keine Rangliste den Sieger.
+    /// Vielleicht ein Foto mit Schlagzeile, vielleicht eine Überraschung, dann gleich die nächste Frage, am Ende der Kategorie die Rangliste. Nach der allerletzten Frage verrät keine Rangliste den Sieger.
     pub(super) fn go_on(&mut self, now: i64) {
+        if self.show_headline() {
+            return;
+        }
         if self.is_last() {
             if self.slides().next().is_some() { self.phase = Phase::Diashow } else { self.award() }
             return;

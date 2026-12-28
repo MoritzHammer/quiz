@@ -4,7 +4,8 @@ import { $, html, render } from '/kit/js/dom.js';
 import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
-import { AVATARS, chip, from as fromAuthor, picture, shape, teamName } from './avatar.js';
+import { choices, picked, togglePick } from './antworten.js';
+import { AVATARS, chip, from as fromAuthor, picture, teamName } from './avatar.js';
 import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
 import { duelView } from './duell.js';
 import { about, explainOnce, helpButton } from './erklaerung.js';
@@ -13,6 +14,7 @@ import { ballot, pollResult } from './abstimmung.js';
 import { showName } from './name.js';
 import { reactionBar } from './reaktion.js';
 import { betResult, groupViews, proofButton, sendProof } from './runde.js';
+import { headlineViews } from './schlagzeile.js';
 import { forgetDrafts, writingView } from './schreiben.js';
 import { here, setCode } from './platz.js';
 
@@ -173,6 +175,7 @@ const glass = (me) => (me.task_now ? html`<p class="dare-text">${me.task_now}</p
 
 const views = {
   ...groupViews(root),
+  ...headlineViews(glass),
   lobby: (s) => ({
     page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Du bist dabei, ${s.me.name}</h1><p class="body-copy">Gleich denkst du dir Fragen und Strafen aus. Es geht los, sobald alle da sind.</p><button type="button" class="btn" data-picture>Bild ändern</button></div>`,
     more: s.me.image ?? s.me.avatar,
@@ -187,10 +190,10 @@ const views = {
           ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}${fromAuthor(s.question)}<h1 class="serif-heading">${s.question.title}</h1>
           <div class="answers" data-part="answers"></div>
         </div>`),
-    parts: s.question.mine ? {} : { answers: s.question.poll ? ballot(s) : s.question.estimate ? guess(s) : html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
+    parts: s.question.mine ? {} : { answers: s.question.poll ? ballot(s) : s.question.estimate ? guess(s) : choices(s) },
     after: (fresh) => {
       if (s.question.mine) return;
-      const unlock = () => { for (const b of root.querySelectorAll('[data-answer], [data-guess] :is(input, button)')) b.disabled = s.me.answer !== null; };
+      const unlock = () => { for (const b of root.querySelectorAll('[data-answer], [data-pick], [data-picks], [data-guess] :is(input, button)')) b.disabled = s.me.answer !== null; };
       if (fresh) countdown($('[data-timer]', root), s, unlock);
       else if (s.me.answer === null && serverNow() >= s.opens_at) unlock();
     },
@@ -274,6 +277,8 @@ root.addEventListener('click', (e) => {
   if (!btn || !state) return;
   const { step } = state;
   if (btn.dataset.answer) send(btn, () => api.post(here('/mit/api/antwort'), { step, value: Number(btn.dataset.answer) }));
+  if (btn.dataset.pick) togglePick(btn);
+  if (btn.matches('[data-picks]')) send(btn, () => api.post(here('/mit/api/antwort'), { step, value: picked(root) }));
   if (btn.dataset.choose) send(btn, () => api.post(here('/mit/api/strafe'), { step, kind: btn.dataset.choose }));
   if (btn.dataset.vote) send(btn, () => api.post(here('/mit/api/urteil'), { step, ok: btn.dataset.vote === 'ja' }));
   if (btn.dataset.pass) send(btn, () => api.post(here('/mit/api/joker'), { step, to: Number(btn.dataset.pass) }));
@@ -289,7 +294,7 @@ root.addEventListener('change', (e) => { if (e.target.matches('[data-proof]')) s
 const bar = $('[data-react]');
 reactionBar(bar);
 /** Die Emojis verschwinden, solange man etwas zu tun hat, damit niemand danebentippt. */
-const isBusy = (s) => (s.phase === 'frage' && !s.question.mine && s.me.answer === null) || (s.phase === 'tippen' && s.duel) || (s.phase === 'wette' && !s.bet.mine && s.bet.stake === null) || (s.phase === 'strafe' && s.victim.me);
+const isBusy = (s) => (s.phase === 'frage' && !s.question.mine && s.me.answer === null) || (s.phase === 'tippen' && s.duel) || (s.phase === 'wette' && !s.bet.mine && s.bet.stake === null) || (s.phase === 'strafe' && s.victim.me) || (s.phase === 'schlagzeile' && !s.headline.mine && s.headline.vote === null);
 
 /** Was den ganzen Abend oben steht: die laufende Regel und der Trinkpartner. */
 function headlines(s) {

@@ -6,6 +6,7 @@
 :root {
   --stage-lead: clamp(1.375rem, 3vw, 3.5rem);
   --stage-text: clamp(1.125rem, 2.1vw, 2.5rem);
+  --stage-headline: clamp(1.75rem, 4vw, 5rem);
   --stage-title: clamp(2.125rem, 5.6vw, 7rem);
   --stage-huge: clamp(2.75rem, 10vw, 12rem);
 }
@@ -63,7 +64,8 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 .people--few, .draw { --face: clamp(56px, 7vw, 130px); }
 .draw { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5) var(--space-7); }
 .stage-fastest { justify-content: center; }
-.stage h1.stage-solution { justify-content: center; width: auto; max-width: 100%; min-height: 0; padding: var(--space-5) var(--space-7); font-size: var(--stage-title); line-height: 1.1; text-align: center; }
+.stage-solutions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); max-width: 100%; }
+.stage .stage-solution { justify-content: center; width: auto; max-width: 100%; min-height: 0; padding: var(--space-5) var(--space-7); font-size: var(--stage-title); line-height: 1.1; text-align: center; }
 .stage-who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-5); }
 .race { display: flex; flex-direction: column; gap: var(--space-3); }
 .race-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
@@ -121,6 +123,11 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 .team-people { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .team-table { width: 100%; display: flex; flex-direction: column; gap: var(--space-3); }
 .slide { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); margin: 0; text-align: center; }
+.front { flex: 1; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: var(--space-6); }
+.front .photo { width: 100%; max-height: 74vh; }
+.front .headline { font-size: var(--stage-headline); line-height: 1.08; }
+.thumbs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); }
+.stage .thumbs .option { width: auto; min-height: 0; }
 .slide .photo { max-height: 62vh; }
 .flight { position: fixed; inset: 0; z-index: var(--z-toast); overflow: hidden; pointer-events: none; }
 .fly { position: absolute; bottom: 0; left: var(--x); display: flex; flex-direction: column; align-items: center; gap: var(--space-1); animation: fly 3.4s linear both; }

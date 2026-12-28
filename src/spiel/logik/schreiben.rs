@@ -23,6 +23,7 @@ impl Game {
         let missing = want.saturating_sub(tasks.len());
         tasks.extend(free.into_iter().take(missing).map(|category| Task { category, question: None }));
         self.players[i].tasks = tasks;
+        self.give_headline(i);
     }
 
     /// Schreiben geht in der Überlegungsphase, auf Wunsch auch schon vorher aus der Lobby.
@@ -49,7 +50,7 @@ impl Game {
             if !polls {
                 return Err(AppError::bad("Abstimmungen sind heute ausgeschaltet."));
             }
-            task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options: Vec::new(), correct: 0, image: draft.image, number: None, poll: true });
+            task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, image: draft.image, poll: true, ..Draft::default() });
             return Ok(());
         }
         if let Some(n) = draft.number {
@@ -61,22 +62,26 @@ impl Game {
             }
             let unit = if n.unit.trim().is_empty() { String::new() } else { text(&n.unit, 20, "Die Einheit")? };
             let title = text(&draft.title, 160, "Die Frage")?;
-            task.question = Some(Draft { title, options: Vec::new(), correct: 0, image: draft.image, number: Some(Number { value: n.value, unit }), poll: false });
+            task.question = Some(Draft { title, image: draft.image, number: Some(Number { value: n.value, unit }), ..Draft::default() });
             return Ok(());
         }
         let options = draft.options.iter().map(|o| text(o, 60, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
-        if options.len() != 4 || draft.correct >= 4 {
-            return Err(AppError::bad("Es braucht vier Antworten, und eine davon ist richtig."));
+        let n = options.len();
+        let mut right: Vec<usize> = draft.also.iter().copied().chain([draft.correct]).collect();
+        right.sort();
+        right.dedup();
+        if !(2..=4).contains(&n) || right.iter().any(|i| *i >= n) {
+            return Err(AppError::bad("Es braucht zwei bis vier Antworten, und mindestens eine davon ist richtig."));
         }
         let mut distinct: Vec<String> = options.iter().map(|o| o.to_lowercase()).collect();
         distinct.sort();
         distinct.dedup();
-        if distinct.len() != 4 {
+        if distinct.len() != n {
             return Err(AppError::bad("Zwei Antworten sind gleich."));
         }
         // Manche Kategorien bringen ihre Frage schon mit.
         let ready = categories[task.category].fixed_question(&player.name).filter(|_| draft.title.trim().is_empty());
-        task.question = Some(Draft { title: text(ready.as_deref().unwrap_or(&draft.title), 160, "Die Frage")?, options, correct: draft.correct, image: draft.image, number: None, poll: false });
+        task.question = Some(Draft { title: text(ready.as_deref().unwrap_or(&draft.title), 160, "Die Frage")?, options, correct: right[0], also: right[1..].to_vec(), image: draft.image, ..Draft::default() });
         Ok(())
     }
 
@@ -99,10 +104,12 @@ impl Game {
                 // Die meisten schreiben die richtige Antwort zuerst hin.
                 let mut order: Vec<usize> = (0..d.options.len()).collect();
                 shuffle(&mut order);
+                let place = |old: &usize| order.iter().position(|i| i == old).unwrap_or(0);
                 questions.push((turn, Question {
                     category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(), number: d.number.clone(), poll: d.poll, elected: Vec::new(),
                     options: order.iter().map(|i| d.options[*i].clone()).collect(),
-                    correct: order.iter().position(|i| *i == d.correct).unwrap_or(0),
+                    correct: place(&d.correct),
+                    also: d.also.iter().map(place).collect(),
                     asked: 0, wrong: 0,
                 }));
             }
