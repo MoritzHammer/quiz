@@ -358,7 +358,7 @@ async fn familienquiz_ist_ohne_trinken_und_hat_eigene_texte() {
     let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "occasion": "familie", "midnight": 5 }))).await;
     assert_eq!(status, 200);
     let code = body["code"].as_str().unwrap();
-    let family = crate::anlass::find("familie").unwrap().unwrap();
+    let family = crate::anlass::find("familie", crate::sprache::Lang::De).unwrap().unwrap();
     spiele.read(code, |g| {
         assert_eq!((g.name.as_str(), g.rules.dry, g.rules.seconds, g.rules.rounds, g.midnight), ("Familienquiz", true, 30, 10, None));
         assert!(g.categories[..10].iter().all(|c| family.titles().contains(&c.title)));
@@ -424,4 +424,28 @@ async fn gespeicherte_fragen_gehoeren_nur_einem_nutzer() {
     assert!(spiele.pictures().contains("foto"), "im Quiz ist es weiter in Gebrauch");
     assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel/vorrat/{id}"), None).await.0, 204);
     assert!(!spiele.pictures().contains("foto"));
+}
+
+#[tokio::test]
+async fn ein_quiz_auf_englisch() {
+    let (_, app, _, spiele) = crate::build(config("englisch")).await.unwrap();
+    call(&app, "alice", "GET", "/api/karten", None).await;
+    assert_eq!(call(&app, "alice", "POST", "/api/karten", Some(json!({ "kind": "kategorie", "title": "Our boat trip" }))).await.0, 204);
+    let (_, offer) = call(&app, "alice", "GET", "/api/auswahl?lang=en", None).await;
+    let categories = offer["categories"].as_array().unwrap();
+    assert_eq!((categories.len(), categories.iter().filter(|c| c["chosen"] == true).count()), (22, 10));
+    assert!(categories.contains(&json!({ "title": "Our boat trip", "chosen": false })), "selbst angelegte sind dabei");
+    assert_eq!(offer["occasions"][1]["label"], json!("Birthday"));
+
+    let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "lang": "en", "occasion": "familie" }))).await;
+    assert_eq!(status, 200);
+    let code = body["code"].as_str().unwrap();
+    assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["lang"], json!("en"));
+    let state = spiele.read(code, |g| Some(serde_json::to_string(g).unwrap())).unwrap();
+    assert!(state.contains("Family Quiz") && state.contains("Family holidays") && state.contains("Do ten squats.") && state.contains("Talk like a robot"));
+    assert!(!["ä", "ö", "ü", "ß", " und ", " der "].iter().any(|de| state.contains(de)), "{state}");
+    // Eine andere Auswahl ändert nichts an den deutschen Karten.
+    assert_eq!(call(&app, "alice", "PUT", "/api/spiel/kategorien", Some(json!({ "categories": ["Red flags"] }))).await.0, 204);
+    let (_, offer) = call(&app, "alice", "GET", "/api/auswahl", None).await;
+    assert_eq!(offer["categories"].as_array().unwrap().iter().filter(|c| c["chosen"] == true).count(), 11);
 }

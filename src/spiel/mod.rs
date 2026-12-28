@@ -74,7 +74,7 @@ impl Spiele {
             // Lieber gar nicht starten als ohne das Spiel: Sonst löscht die Nacht seine Fotos, und ein neues Spiel überschreibt es.
             let mut game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
             // Kam die Schlagzeile erst mit einem Update dazu, bekommen sie auch alle, die schon fertig geschrieben haben.
-            let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id, &game.occasion).await?);
+            let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id, &game.occasion, game.lang).await?);
             games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty, touched });
         }
         Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
@@ -201,8 +201,8 @@ impl Spiele {
 
     /// Übernimmt den Vorrat an Schlagzeilen aus den Karten, die der Spielleiter inzwischen geändert haben kann.
     async fn refresh_headlines(&self, code: &str) -> AppResult<()> {
-        let Some((user_id, occasion)) = self.read(code, |g| Some((g.user_id, g.occasion.clone()))) else { return Ok(()) };
-        let pool = karten::headlines(&self.kit.db, user_id, &occasion).await?;
+        let Some((user_id, occasion, lang)) = self.read(code, |g| Some((g.user_id, g.occasion.clone(), g.lang))) else { return Ok(()) };
+        let pool = karten::headlines(&self.kit.db, user_id, &occasion, lang).await?;
         self.change(code, |g| {
             g.hand_out_headlines(pool);
             Ok(())

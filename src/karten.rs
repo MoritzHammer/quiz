@@ -13,11 +13,13 @@ use bauhaus_kit::{begin_write, csv_download, json_download, AppError, AppResult,
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::spiel::logik::{Category, Penalty};
+use crate::{spiel::logik::{Category, Penalty}, sprache::Lang};
 
 const KINDS: [&str; 5] = ["kategorie", "wahrheit", "pflicht", "ersatz", "schlagzeile"];
 /// Was ein neuer Nutzer vorfindet.
-const START: &str = include_str!("karten.json");
+const START: &str = include_str!("texte/karten.json");
+/// Der Vorrat für ein Quiz auf Englisch.
+const START_EN: &str = include_str!("texte/cards.json");
 
 pub fn routes(kit: Kit) -> Router {
     Router::new()
@@ -108,9 +110,19 @@ async fn all(kit: &Kit, user: &CurrentUser) -> AppResult<Vec<Card>> {
 }
 
 /// Kategorien, welche davon ausgewählt sind, und der Vorrat an Strafen für ein neues Spiel. Ohne eigene kleine Aufgaben gelten die aus dem Startsatz.
-pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>, Vec<String>, Vec<(Penalty, String)>)> {
+///
+/// Auf Englisch gilt der englische Startsatz. Dazu kommen Kategorien, die der Spielleiter selbst angelegt hat, aber nicht ausgewählt.
+pub async fn for_game(kit: &Kit, user: &CurrentUser, lang: Lang) -> AppResult<(Vec<Category>, Vec<String>, Vec<(Penalty, String)>)> {
     let (mut categories, mut chosen, mut dares) = (Vec::new(), Vec::new(), Vec::new());
-    for c in all(kit, user).await? {
+    let mut cards = all(kit, user).await?;
+    if lang == Lang::En {
+        let known: HashSet<String> = serde_json::from_str::<Vec<CardInput>>(START)?.into_iter().map(|c| c.title).collect();
+        cards.retain(|c| c.kind == "kategorie" && !known.contains(&c.title));
+        cards.iter_mut().for_each(|c| c.chosen = false);
+        let start = serde_json::from_str::<Vec<CardInput>>(START_EN)?;
+        cards.splice(0..0, start.into_iter().map(|c| Card { id: 0, kind: c.kind, title: c.title, hint: c.hint, question: c.question, chosen: c.chosen }));
+    }
+    for c in cards {
         match c.kind.as_str() {
             "wahrheit" => dares.push((Penalty::Wahrheit, c.title)),
             "pflicht" => dares.push((Penalty::Pflicht, c.title)),
@@ -130,15 +142,19 @@ pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>
 }
 
 /// Vorrat an Schlagzeilen. Manche Anlässe haben eigene. Hat der Spielleiter alle gelöscht, gelten die aus dem Startsatz. Abschalten geht in den Einstellungen.
-pub async fn headlines(db: &SqlitePool, user_id: i64, occasion: &str) -> anyhow::Result<Vec<String>> {
-    if let Some(o) = crate::anlass::all().iter().find(|o| o.key == occasion && !o.headlines.is_empty()) {
+pub async fn headlines(db: &SqlitePool, user_id: i64, occasion: &str, lang: Lang) -> anyhow::Result<Vec<String>> {
+    if let Some(o) = crate::anlass::all(lang).iter().find(|o| o.key == occasion && !o.headlines.is_empty()) {
         return Ok(o.headlines.clone());
+    }
+    let supplied = |start: &str| anyhow::Ok(serde_json::from_str::<Vec<CardInput>>(start)?.into_iter().filter(|c| c.kind == "schlagzeile").map(|c| c.title).collect());
+    if lang == Lang::En {
+        return supplied(START_EN);
     }
     let own: Vec<String> = sqlx::query_scalar("SELECT title FROM cards WHERE user_id = ? AND kind = 'schlagzeile' AND deleted_at IS NULL ORDER BY id").bind(user_id).fetch_all(db).await?;
     if !own.is_empty() {
         return Ok(own);
     }
-    Ok(serde_json::from_str::<Vec<CardInput>>(START)?.into_iter().filter(|c| c.kind == "schlagzeile").map(|c| c.title).collect())
+    supplied(START)
 }
 
 /// Merkt sich die Auswahl für das nächste Spiel.
@@ -283,6 +299,17 @@ mod tests {
             let (status, body) = call(&app, "alice", "POST", "/api/karten", Some(bad)).await;
             assert_eq!(status, 400);
             assert!(body["message"].is_string());
+        }
+    }
+
+    #[test]
+    fn beide_sprachen_haben_gleich_viele_karten() {
+        let read = |s: &str| serde_json::from_str::<Vec<super::CardInput>>(s).unwrap().into_iter().map(|c| c.check().unwrap()).collect::<Vec<_>>();
+        let (de, en) = (read(super::START), read(super::START_EN));
+        assert_eq!(de.len(), en.len());
+        for (d, e) in de.iter().zip(&en) {
+            assert_eq!((&d.kind, d.chosen, d.question.is_empty()), (&e.kind, e.chosen, e.question.is_empty()), "{}", e.title);
+            assert_eq!(d.title.contains("{Name}"), e.title.contains("{Name}"), "{}", e.title);
         }
     }
 

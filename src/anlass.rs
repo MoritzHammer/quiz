@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
-use crate::spiel::logik::{Category, Penalty};
+use crate::{spiel::logik::{Category, Penalty}, sprache::Lang};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,18 +34,19 @@ pub struct Occasion {
     pub headlines: Vec<String>,
 }
 
-static ALL: LazyLock<Vec<Occasion>> = LazyLock::new(|| serde_json::from_str(include_str!("anlaesse.json")).expect("anlaesse.json ist gültig"));
+static DE: LazyLock<Vec<Occasion>> = LazyLock::new(|| serde_json::from_str(include_str!("texte/anlaesse.json")).expect("anlaesse.json ist gültig"));
+static EN: LazyLock<Vec<Occasion>> = LazyLock::new(|| serde_json::from_str(include_str!("texte/occasions.json")).expect("occasions.json ist gültig"));
 
-pub fn all() -> &'static [Occasion] {
-    &ALL
+pub fn all(lang: Lang) -> &'static [Occasion] {
+    lang.pick(&*DE, &*EN)
 }
 
 /// Leer heißt: ohne besonderen Anlass.
-pub fn find(key: &str) -> AppResult<Option<&'static Occasion>> {
+pub fn find(key: &str, lang: Lang) -> AppResult<Option<&'static Occasion>> {
     if key.is_empty() {
         return Ok(None);
     }
-    ALL.iter().find(|o| o.key == key).map(Some).ok_or_else(|| AppError::bad("Diesen Anlass gibt es nicht."))
+    all(lang).iter().find(|o| o.key == key).map(Some).ok_or_else(|| AppError::bad("Diesen Anlass gibt es nicht."))
 }
 
 impl Occasion {
@@ -75,9 +76,9 @@ mod tests {
 
     #[test]
     fn anlaesse_passen_zu_den_karten() {
-        let start = include_str!("karten.json");
-        assert_eq!(all().len(), 5);
-        for o in all() {
+        let start = concat!(include_str!("texte/karten.json"), include_str!("texte/cards.json"));
+        assert!(all(Lang::De).iter().map(|o| &o.key).eq(all(Lang::En).iter().map(|o| &o.key)));
+        for o in all(Lang::De).iter().chain(all(Lang::En)) {
             assert_eq!(o.titles().len(), 10, "{}", o.key);
             assert!(o.categories.iter().all(|t| start.contains(&format!("\"title\": \"{t}\""))), "{}", o.key);
             assert!(o.quiz.chars().count() <= 30);

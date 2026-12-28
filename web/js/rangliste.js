@@ -1,11 +1,12 @@
 // Rangliste und Siegerehrung. Am Ende fährt die Tabelle von unten nach oben und deckt dabei Platz für Platz auf.
-import { html, render } from '/kit/js/dom.js';
+import { render } from '/kit/js/dom.js';
 import { chip } from '/mit/avatar.js';
 import { play } from './ton.js';
+import { html, locale, t } from '/mit/sprache.js';
 
 const sorted = (players) => [...players].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'de'));
 
-const row = (p) => html`<li class="rank ${p.rank === 1 ? 'is-first' : ''}"><span class="rank-place">${p.rank}</span><span class="grow">${chip(p)}</span><strong class="rank-score">${p.score.toLocaleString('de-DE')}</strong></li>`;
+const row = (p) => html`<li class="rank ${p.rank === 1 ? 'is-first' : ''}"><span class="rank-place">${p.rank}</span><span class="grow">${chip(p)}</span><strong class="rank-score">${p.score.toLocaleString(locale())}</strong></li>`;
 
 /** Große Zeilen in einem Kasten zum Scrollen. */
 const box = (players, extra = '') => html`<ol class="ranks ${extra}" tabindex="0" aria-label="Rangliste">${sorted(players).map(row)}</ol>`;
@@ -35,7 +36,7 @@ export function finale(el, players, onWinner) {
   }
   setTimeout(() => {
     if (!el.isConnected) return;
-    onWinner(winners.length > 1 ? `${winners.join(' und ')} gewinnen!` : `${winners[0]} gewinnt!`);
+    onWinner(winners.length > 1 ? t`${winners.join(t(' und '))} gewinnen!` : t`${winners[0]} gewinnt!`);
     play('cheer');
     if (!quick) confetti(el);
   }, at);

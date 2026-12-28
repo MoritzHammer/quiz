@@ -14,12 +14,12 @@ impl Category {
 
     /// Hier passt eine Schätzfrage am besten, das Handy schlägt sie gleich vor.
     pub fn is_about_prices(&self) -> bool {
-        self.title == "Preis schätzen"
+        ["Preis schätzen", "Guess the price"].contains(&self.title.as_str())
     }
 }
 
 fn supplied(title: &str) -> Option<String> {
-    let cards: Vec<Value> = serde_json::from_str(include_str!("../../karten.json")).ok()?;
+    let cards: Vec<Value> = serde_json::from_str(include_str!("../../texte/karten.json")).ok()?;
     cards.iter().find(|c| c["kind"] == "kategorie" && c["title"] == title)?["question"].as_str().map(String::from)
 }
 
@@ -40,7 +40,7 @@ mod tests {
     #[test]
     fn vorhandene_karten_bekommen_dieselben_fragen() {
         let update = include_str!("../../../migrations/0006_feste_frage.sql");
-        let cards: Vec<Value> = serde_json::from_str(include_str!("../../karten.json")).unwrap();
+        let cards: Vec<Value> = serde_json::from_str(include_str!("../../texte/karten.json")).unwrap();
         let fixed: Vec<_> = cards.iter().filter(|c| c["question"].is_string()).collect();
         assert_eq!(fixed.len(), update.matches("WHEN").count());
         for c in fixed {

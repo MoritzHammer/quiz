@@ -2,7 +2,7 @@
 
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -14,12 +14,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, platz::Own, Spiele};
-use crate::{anlass::{self, Occasion}, karten};
+use crate::{anlass::{self, Occasion}, karten, sprache::Lang};
 
 pub fn routes(spiele: Spiele) -> Router {
     Router::new()
         .route("/spiel", get(current).post(create).delete(end))
-        .route("/anlaesse", get(occasions))
+        .route("/auswahl", get(offer))
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
         .route("/spiel/name", put(rename))
@@ -36,8 +36,18 @@ pub fn routes(spiele: Spiele) -> Router {
         .with_state(spiele)
 }
 
-async fn occasions(_: CurrentUser) -> Json<&'static [Occasion]> {
-    Json(anlass::all())
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Spoken {
+    lang: Lang,
+}
+
+/// Was es für ein neues Quiz in dieser Sprache auszusuchen gibt.
+async fn offer(State(spiele): State<Spiele>, user: CurrentUser, Query(input): Query<Spoken>) -> AppResult<Json<Value>> {
+    let (categories, chosen, _) = karten::for_game(&spiele.kit, &user, input.lang).await?;
+    let categories: Vec<Value> = categories.iter().map(|c| json!({ "title": c.title, "chosen": chosen.contains(&c.title) })).collect();
+    let occasions: &[Occasion] = anlass::all(input.lang);
+    Ok(Json(json!({ "categories": categories, "occasions": occasions })))
 }
 
 /// Alle Quizze des Nutzers. `game` steht nur da, wenn es genau eines ist: Dann geht es ohne Umweg dorthin.
@@ -57,13 +67,15 @@ struct Create {
     /// Siehe `anlass.rs`, leer heißt keiner.
     #[serde(default)]
     occasion: String,
+    #[serde(default)]
+    lang: Lang,
     /// Titel der Kategorien. Ohne Angabe gelten die des Anlasses oder die Auswahl vom letzten Mal.
     categories: Option<Vec<String>>,
 }
 
 async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<Json<Value>> {
-    let occasion = anlass::find(&input.occasion)?;
-    let (mut categories, mut last, mut dares) = karten::for_game(&spiele.kit, &user).await?;
+    let occasion = anlass::find(&input.occasion, input.lang)?;
+    let (mut categories, mut last, mut dares) = karten::for_game(&spiele.kit, &user, input.lang).await?;
     if let Some(o) = occasion {
         o.apply(&mut categories, &mut dares);
         last = o.titles();
@@ -75,6 +87,7 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     let mut game = Game::new(String::new(), user.id, categories, dares);
     game.rename(&input.name)?;
     game.midnight = input.midnight;
+    game.lang = input.lang;
     if let Some(o) = occasion {
         game.occasion = o.key.clone();
         if game.name.is_empty() {
@@ -85,12 +98,12 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
         game.rules.seconds = o.seconds.unwrap_or(game.rules.seconds);
     }
     game.choose_categories(chosen)?;
-    game.headlines = karten::headlines(&spiele.kit.db, user.id, &input.occasion).await?;
+    game.headlines = karten::headlines(&spiele.kit.db, user.id, &input.occasion, input.lang).await?;
     let code = spiele.insert(user.id, |code| {
         game.code = code;
         game
     })?;
-    if input.categories.is_some() && occasion.is_none() {
+    if input.categories.is_some() && occasion.is_none() && input.lang == Lang::De {
         karten::remember(&spiele.kit, &user, chosen).await?;
     }
     Ok(Json(json!({ "code": code })))
@@ -145,11 +158,12 @@ struct Chosen {
 
 async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Own(code): Own, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
     // Seit dem Eröffnen können Karten dazugekommen sein, auch über den geheimen Link.
-    let (cards, ..) = karten::for_game(&spiele.kit, &user).await?;
+    let lang = spiele.read(&code, |g| Some(g.lang)).unwrap_or_default();
+    let (cards, ..) = karten::for_game(&spiele.kit, &user, lang).await?;
     let special = spiele.change(&code, |g| {
         g.add_categories(cards);
         g.choose_categories(&input.categories)?;
-        Ok(!g.occasion.is_empty())
+        Ok(!g.occasion.is_empty() || g.lang != Lang::De)
     })?;
     if !special {
         karten::remember(&spiele.kit, &user, &input.categories).await?;
@@ -270,7 +284,7 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "written": (0..g.categories.len()).map(|i| g.written(i)).sum::<usize>(), "stock": g.stock.iter().map(|s| json!({ "id": s.id, "count": s.questions.len() })).collect::<Vec<_>>(), "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "lang": g.lang, "written": (0..g.categories.len()).map(|i| g.written(i)).sum::<usize>(), "stock": g.stock.iter().map(|s| json!({ "id": s.id, "count": s.questions.len() })).collect::<Vec<_>>(), "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();

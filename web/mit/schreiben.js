@@ -1,20 +1,21 @@
 // Überlegungsphase am Handy: je Kategorie eine Frage, dazu eine Wahrheit, eine Pflicht und ein Foto zu einer Schlagzeile.
 import { api } from '/kit/js/api.js';
-import { $, html, render } from '/kit/js/dom.js';
+import { $, render } from '/kit/js/dom.js';
 import { answerFields, bindAnswers } from './antworten.js';
 import { writers } from './fertig.js';
 import { photoField } from './foto.js';
 import { currentCode, here } from './platz.js';
 import { headlineForm } from './schlagzeile.js';
 import { either, pay, pays } from './worte.js';
+import { html, t } from './sprache.js';
 
 /** Wen eine Frage mit vier Antworten trifft, passend zu den Einstellungen. Der Autor setzt immer aus. */
 function whoDrinks({ losers, sips: big, rest_sips: small }) {
-  const dare = `Wahrheit oder Pflicht. Wer kneift, ${pays(big)}`;
-  if (losers >= 20) return `Alle, die falsch raten, bekommen ${dare}. Du setzt aus.`;
-  if (!losers) return small ? `Alle, die falsch raten, ${pay(small)}. Du setzt aus.` : `Diesmal ${either('trinkt niemand', 'muss niemand ran')}. Du setzt aus.`;
-  const drawn = losers === 1 ? 'wird eine Person ausgelost und bekommt' : `werden bis zu ${losers} ausgelost und bekommen`;
-  return `Von allen, die falsch raten, ${drawn} ${dare}.${small ? ` Die übrigen ${pay(small)}.` : ''} Du setzt aus.`;
+  const dare = t`Wahrheit oder Pflicht. Wer kneift, ${pays(big)}`;
+  if (losers >= 20) return t`Alle, die falsch raten, bekommen ${dare}. Du setzt aus.`;
+  if (!losers) return small ? t`Alle, die falsch raten, ${pay(small)}. Du setzt aus.` : t`Diesmal ${either('trinkt niemand', 'muss niemand ran')}. Du setzt aus.`;
+  const drawn = losers === 1 ? t('wird eine Person ausgelost und bekommt') : t`werden bis zu ${losers} ausgelost und bekommen`;
+  return t`Von allen, die falsch raten, ${drawn} ${dare}.${small ? t` Die übrigen ${pay(small)}.` : ''} Du setzt aus.`;
 }
 
 const KEY = 'quiz_entwurf';
@@ -34,7 +35,7 @@ export const forgetDrafts = () => keep({});
 /** Entwürfe hängen an der Kategorie, nicht an der Nummer: Die kann sich mit den Einstellungen verschieben. */
 const slot = (s, item) => (typeof item === 'string' ? item : `f:${s.tasks[item].category}`);
 const isDone = (s, item) => Boolean(item === PENALTIES ? s.penalties.truth : item === HEADLINE ? s.headline.image : s.tasks[item].question);
-const label = (s, item) => ({ [PENALTIES]: 'Wahrheit und Pflicht', [HEADLINE]: 'Foto zur Schlagzeile' }[item] ?? s.tasks[item].category);
+const label = (s, item) => ({ [PENALTIES]: t('Wahrheit und Pflicht'), [HEADLINE]: t('Foto zur Schlagzeile') }[item] ?? s.tasks[item].category);
 const items = (s) => [...s.tasks.keys(), PENALTIES, ...(s.headline ? [HEADLINE] : [])];
 const nextOpen = (s) => items(s).find((i) => !isDone(s, i)) ?? null;
 
@@ -49,11 +50,11 @@ function draw(root, s, send) {
   const list = items(s);
   if (open === null) {
     render(root, html`<div class="stack" data-writing>
-      <h1 class="section-title">${s.ready ? 'Alles fertig' : 'Denk dir was aus'}</h1>
-      <p class="body-copy">${s.ready ? (s.early ? 'Danke! Am Abend öffnest du einfach denselben Link oder scannst den QR-Code. Bis dahin kannst du noch etwas ändern.' : 'Sobald alle so weit sind, geht es los. Bis dahin kannst du noch etwas ändern.') : 'Es fehlt noch etwas.'}</p>
+      <h1 class="section-title">${s.ready ? t('Alles fertig') : t('Denk dir was aus')}</h1>
+      <p class="body-copy">${s.ready ? (s.early ? t('Danke! Am Abend öffnest du einfach denselben Link oder scannst den QR-Code. Bis dahin kannst du noch etwas ändern.') : t('Sobald alle so weit sind, geht es los. Bis dahin kannst du noch etwas ändern.')) : t('Es fehlt noch etwas.')}</p>
       <ul class="list">${list.map((i) => html`<li><button type="button" class="list-row" data-open="${i}">
         <span class="grow list-row-title">${label(s, i)}</span>
-        <span class="badge ${isDone(s, i) ? 'badge--done' : ''}">${isDone(s, i) ? 'Fertig' : 'Offen'}</span></button></li>`)}</ul>
+        <span class="badge ${isDone(s, i) ? 'badge--done' : ''}">${isDone(s, i) ? t('Fertig') : t('Offen')}</span></button></li>`)}</ul>
       <button type="button" class="btn is-big" data-picture>Dein Bild ändern</button>
       <section class="stack"><h2 class="panel-title">Wer ist fertig?</h2>${writers(s.writers.map((w) => (w.me ? { ...w, ready: s.ready } : w)))}</section>
     </div>`);
@@ -66,7 +67,7 @@ function draw(root, s, send) {
     return;
   }
 
-  const step = `Schritt ${list.indexOf(open) + 1} von ${list.length}`;
+  const step = t`Schritt ${list.indexOf(open) + 1} von ${list.length}`;
   const saved = drafts()[slot(s, open)];
   let q = null;
   if (open === HEADLINE) {
@@ -92,8 +93,8 @@ function draw(root, s, send) {
     </form></div>`);
   } else {
     const task = s.tasks[open];
-    q = saved ?? task.question ?? { title: '', options: ['', '', '', ''], correct: 0, image: null, number: task.price && s.estimates ? { unit: 'Euro' } : null };
-    const kinds = [['wahl', 'Antworten'], ...(s.estimates ? [['zahl', 'Zahl']] : []), ...(s.polls ? [['stimmen', 'Abstimmung']] : [])];
+    q = saved ?? task.question ?? { title: '', options: ['', '', '', ''], correct: 0, image: null, number: task.price && s.estimates ? { unit: t('Euro') } : null };
+    const kinds = [['wahl', t('Antworten')], ...(s.estimates ? [['zahl', t('Zahl')]] : []), ...(s.polls ? [['stimmen', t('Abstimmung')]] : [])];
     render(root, html`<div data-writing><form class="stack">
       <p class="meta-label">${step}, Kategorie</p>
       <h1 class="section-title">${task.category}</h1>
@@ -138,7 +139,7 @@ function draw(root, s, send) {
     for (const el of form.querySelectorAll('[data-when]')) { el.hidden = el.dataset.when !== kind; el.disabled = el.hidden; }
     if (mine !== PENALTIES) {
       const title = $('#title', form);
-      title.placeholder = kind === 'stimmen' ? 'Wer von uns würde am ehesten …?' : '';
+      title.placeholder = kind === 'stimmen' ? t('Wer von uns würde am ehesten …?') : '';
       title.disabled = !own;
       $('[data-title]', form).hidden = !own;
       for (const el of form.querySelectorAll('[data-fixed]')) el.hidden = own;
@@ -160,7 +161,7 @@ function draw(root, s, send) {
       if (own) $('#title', form).focus();
     }
   });
-  if (q) photoField({ form, input: $('#question-photo', form), add: 'Foto dazu', alt: 'Dein Foto zur Frage', get: () => image, set: (id) => { image = id; remember(); }, send });
+  if (q) photoField({ form, input: $('#question-photo', form), add: t('Foto dazu'), alt: t('Dein Foto zur Frage'), get: () => image, set: (id) => { image = id; remember(); }, send });
   $('[data-back]', form).addEventListener('click', () => { open = null; draw(root, s, send); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

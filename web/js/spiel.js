@@ -1,8 +1,8 @@
 // Der große Bildschirm. Der Server gibt den Stand vor, hier wird er gezeichnet und weitergeschaltet.
 import { api } from '/kit/js/api.js';
-import { $, html, render } from '/kit/js/dom.js';
+import { $, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
-import { confirmDialog, toast } from '/kit/js/ui.js';
+import { toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake } from '/mit/live.js';
 import { newYear } from './countdown.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
@@ -12,6 +12,7 @@ import { showLook } from '/mit/look.js';
 import { quizName, showName } from '/mit/name.js';
 import { here, setCode } from '/mit/platz.js';
 import { flyer } from '/mit/reaktion.js';
+import { confirmDialog, html, setLang, t } from '/mit/sprache.js';
 import { setDry } from '/mit/worte.js';
 
 const phase = ({ phase: now, players, written }) => {
@@ -30,19 +31,21 @@ const fitting = ({ own, categories }, all) => [
 function occasionField(root, occasions) {
   const select = $('#quiz-for', root);
   render(select, html`<option value="">Ohne besonderen Anlass</option>${occasions.map((o) => html`<option value="${o.key}">${o.label}</option>`)}`);
-  if (new Date().getMonth() === 11) select.value = 'silvester';
-  const sync = () => {
+  const before = select.dataset.chosen ?? (new Date().getMonth() === 11 ? 'silvester' : '');
+  if (occasions.some((o) => o.key === before)) select.value = before;
+  select.onchange = () => {
+    select.dataset.chosen = select.value;
     const o = occasions.find((x) => x.key === select.value);
     $('#quiz-name', root).placeholder = o?.quiz ?? 'Quiz';
     $('[data-about]', root).textContent = !o ? 'Mit den Kategorien vom letzten Mal.' : `Mit passenden Kategorien${o.dry ? ', ohne Trinken und mit mehr Zeit zum Antworten' : ''}${o.countdown ? ' und Countdown um Mitternacht' : ''}.`;
   };
-  sync();
-  select.addEventListener('change', sync);
+  select.onchange();
   $('[data-open]', root).disabled = false;
 }
 
 /** Startseite ohne laufendes Quiz oder mit mehreren: offene auswählen, ein neues eröffnen. */
 async function overview({ root, signal }, games) {
+  setLang('de');
   showName('');
   showLook();
   render(root, html`${games.length ? html`<section class="start stack stack--tight"><h1 class="section-title">Deine Quizze</h1><ul class="list">${games.map((g) => html`<li><a class="list-row" href="${stageLink(g.code)}"><span class="grow card-main"><span class="list-row-title">${quizName(g.name)}</span><span class="meta-label">${phase(g)}</span></span><span class="badge">${g.code}</span></a></li>`)}</ul></section>` : ''}
@@ -50,21 +53,30 @@ async function overview({ root, signal }, games) {
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
     <div class="field"><label for="quiz-name">Name (freiwillig)</label><input class="input" id="quiz-name" maxlength="30" autocomplete="off" placeholder="Quiz"></div>
     <div class="field"><label for="quiz-for">Anlass</label><select class="select" id="quiz-for"></select><p class="hint" data-about></p></div>
+    <div class="field"><label for="quiz-lang">Sprache</label><select class="select" id="quiz-lang"><option value="de">Deutsch</option><option value="en">Englisch</option></select><p class="hint">Gilt für alle Handys und den großen Bildschirm. Menü und Einstellungen bleiben deutsch.</p></div>
     <button type="button" class="btn btn--primary" data-open disabled>Kategorien aussuchen</button></div><div data-recaps></div>`);
   recapList($('[data-recaps]', root), signal);
-  const occasions = await api.get('/api/anlaesse', { signal });
-  occasionField(root, occasions);
-  $('[data-open]', root).addEventListener('click', async (e) => {
-    e.target.disabled = true;
-    try {
-      const all = (await api.get('/api/karten', { signal })).filter((c) => c.kind === 'kategorie');
-      if (!all.length) throw new Error('Es gibt keine Kategorien. Leg unter Karten mindestens eine an.');
-      const chosen = occasions.find((o) => o.key === $('#quiz-for', root).value);
-      pickCategories(chosen ? fitting(chosen, all) : all, 'Spiel eröffnen', async (categories) => {
-        const { code } = await api.post('/api/spiel', { name: $('#quiz-name', root).value, midnight: newYear(), occasion: chosen?.key ?? '', categories });
-        location.hash = stageLink(code);
-      });
-    } catch (err) { if (err.name !== 'AbortError') toast(err.message, { kind: 'error' }); } finally { e.target.disabled = false; }
+  // Jede Sprache bringt eigene Kategorien und Anlässe mit.
+  const lang = $('#quiz-lang', root);
+  let choice;
+  const load = async () => {
+    $('[data-open]', root).disabled = true;
+    const wanted = lang.value;
+    const loaded = await api.get(`/api/auswahl?lang=${wanted}`, { signal });
+    if (wanted !== lang.value) return;
+    choice = loaded;
+    occasionField(root, choice.occasions);
+  };
+  lang.addEventListener('change', () => load().catch((err) => { if (err.name !== 'AbortError') toast(err.message, { kind: 'error' }); }));
+  await load();
+  $('[data-open]', root).addEventListener('click', () => {
+    const { categories: all, occasions } = choice;
+    if (!all.length) { toast('Es gibt keine Kategorien. Leg unter Karten mindestens eine an.', { kind: 'error' }); return; }
+    const chosen = occasions.find((o) => o.key === $('#quiz-for', root).value);
+    pickCategories(chosen ? fitting(chosen, all) : all, 'Spiel eröffnen', async (categories) => {
+      const { code } = await api.post('/api/spiel', { name: $('#quiz-name', root).value, midnight: newYear(), occasion: chosen?.key ?? '', lang: lang.value, categories });
+      location.hash = stageLink(code);
+    });
   });
 }
 
@@ -94,6 +106,8 @@ function stage({ root, signal }, onGone) {
   const view = (s) => (s.paused ? pauseView(s) : phases[s.phase](s));
   const show = (s) => {
     state = s;
+    setLang(s.lang);
+    $('[data-menu]', root).textContent = t('Menü');
     setDry(s.rules.dry);
     showName(s.name);
     showLook(s);
@@ -110,7 +124,7 @@ function stage({ root, signal }, onGone) {
     next.disabled = disabled;
     next.classList.toggle('btn--primary', !quiet);
   };
-  const send = async (work) => { try { await work(); } catch (err) { toast(err.message, { kind: 'error' }); } };
+  const send = async (work) => { try { await work(); } catch (err) { toast(t(err.message), { kind: 'error' }); } };
 
   const forward = async () => {
     // Regeln und Preise kommen einzeln, damit man sie vorlesen kann.
@@ -119,11 +133,11 @@ function stage({ root, signal }, onGone) {
     const { step, paused } = state;
     if (paused) {
       const early = paused.until > serverNow() && !paused.trial;
-      if (early && !await confirmDialog({ title: 'Countdown abbrechen?', message: 'Dann zählt das Spiel nicht noch einmal herunter.', confirmLabel: 'Weiterspielen' })) return;
+      if (early && !await confirmDialog({ title: t('Countdown abbrechen?'), message: t('Dann zählt das Spiel nicht noch einmal herunter.'), confirmLabel: t('Weiterspielen') })) return;
       await api.post(here('/api/spiel/pause'), { on: false });
       return;
     }
-    if (state.phase === 'ende') { await share(`${state.link}/rueckblick.html#${state.recap}`, state.name ? `„${state.name}“ im Rückblick.` : 'Unser Quiz im Rückblick.'); return; }
+    if (state.phase === 'ende') { await share(`${state.link}/rueckblick.html#${state.recap}`, state.name ? t`„${state.name}“ im Rückblick.` : t('Unser Quiz im Rückblick.')); return; }
     const { ask } = view(state);
     if (!ask || await confirmDialog(ask)) await api.post(here('/api/spiel/weiter'), { step });
   };

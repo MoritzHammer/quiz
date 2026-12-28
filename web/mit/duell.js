@@ -1,8 +1,9 @@
 // Duell am Handy: ein großer Knopf, der mitzählt und den Stand alle 300 ms meldet.
 import { api } from '/kit/js/api.js';
-import { $, html } from '/kit/js/dom.js';
+import { $ } from '/kit/js/dom.js';
 import { countdown, serverNow } from './live.js';
 import { here } from './platz.js';
+import { html } from './sprache.js';
 
 export const duelView = (s, root) => ({
   page: () => html`<div class="stack center"><div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>

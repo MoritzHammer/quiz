@@ -2,7 +2,7 @@
 
 use bauhaus_kit::{AppError, AppResult};
 
-use super::{shuffle, Answer, Game, Phase, Player, Question, AUTHOR, MAX_NUMBER, READING_MS};
+use super::{shuffle, Answer, Game, Lang, Phase, Player, Question, AUTHOR, MAX_NUMBER, READING_MS};
 
 /// Eine Zahl zu tippen oder jemanden aus der Runde zu suchen, dauert länger als ein Druck.
 const TYPING_MS: i64 = 10_000;
@@ -20,8 +20,8 @@ impl Question {
     }
 
     /// Die richtigen Antworten in Worten.
-    pub fn solution(&self) -> String {
-        self.corrects().iter().filter_map(|i| self.options.get(*i)).map(String::as_str).collect::<Vec<_>>().join(" und ")
+    pub fn solution(&self, lang: Lang) -> String {
+        self.corrects().iter().filter_map(|i| self.options.get(*i)).map(String::as_str).collect::<Vec<_>>().join(lang.pick(" und ", " and "))
     }
 
     fn is_answer(&self, value: i64) -> bool {

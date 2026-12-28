@@ -31,6 +31,8 @@ pub use zwischenspiel::{Duelist, Event, HouseRule};
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
+use crate::sprache::Lang;
+
 pub const MAX_PLAYERS: usize = 20;
 /// So viele fertige Avatare gibt es, gezeichnet in `web/mit/avatar.js`.
 pub const AVATARS: u8 = 12;
@@ -284,6 +286,8 @@ pub struct Game {
     /// Der Moment, auf den der Countdown läuft. `None`, wenn er vorbei ist oder es keinen gibt.
     #[serde(default)]
     pub midnight: Option<i64>,
+    #[serde(default)]
+    pub lang: Lang,
     /// Farbe für Knöpfe und Rahmen als „#rrggbb“, leer für keine.
     #[serde(default)]
     pub color: String,
@@ -368,7 +372,7 @@ impl Game {
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
-            passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), color: String::new(), logo: None, stock: Vec::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
+            passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), lang: Lang::De, color: String::new(), logo: None, stock: Vec::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
             pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
     }
@@ -482,7 +486,7 @@ impl Game {
     pub fn take_seat(&mut self, id: u32, token: String, replace: bool) -> AppResult<()> {
         let player = self.player_mut(id).ok_or(AppError::NotFound)?;
         if player.online > 0 && !replace {
-            return Err(AppError::Conflict(format!("{} ist gerade an einem anderen Gerät verbunden. Tippe noch einmal auf den Namen.", player.name)));
+            return Err(AppError::Conflict("Dieser Platz ist gerade an einem anderen Gerät verbunden. Tippe noch einmal auf den Namen.".into()));
         }
         player.token = token;
         player.online = 0;

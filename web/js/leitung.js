@@ -11,6 +11,7 @@ import { openLook } from './aussehen.js';
 import { openCountdown } from './countdown.js';
 import { openSets } from './saetze.js';
 import { isLoud, setLoud } from './ton.js';
+import { t } from '/mit/sprache.js';
 
 const sips = [1, 2, 3, 4, 5].map((n) => [n, sipsText(n)]);
 const attempt = async (work) => { try { await work(); return true; } catch (err) { toast(err.message, { kind: 'error' }); return false; } };
@@ -69,8 +70,8 @@ export function openMenu(current) {
 }
 
 function invitation({ name, rules }) {
-  const quiz = name ? `„${name}“` : '';
-  return rules.early ? `Schreib schon mal deine Fragen für ${quiz || 'unser Quiz'}.` : `Spiel mit bei ${quiz || 'unserem Quiz'}.`;
+  if (rules.early) return name ? t`Schreib schon mal deine Fragen für „${name}“.` : t('Schreib schon mal deine Fragen für unser Quiz.');
+  return name ? t`Spiel mit bei „${name}“.` : t('Spiel mit bei unserem Quiz.');
 }
 
 function openName({ name }) {
@@ -128,9 +129,9 @@ const switches = [
 ];
 
 /** Kategorien des offenen Spiels und Karten, die seitdem dazugekommen sind. Gelöschte Karten fallen weg, wenn sie niemand braucht. */
-async function selectable({ categories: current, occasion }) {
-  const own = occasion ? (await api.get('/api/anlaesse')).find((o) => o.key === occasion)?.own ?? [] : [];
-  const cards = [...(await api.get('/api/karten')).filter((c) => c.kind === 'kategorie'), ...own];
+async function selectable({ categories: current, occasion, lang }) {
+  const { categories, occasions } = await api.get(`/api/auswahl?lang=${lang}`);
+  const cards = [...categories, ...occasions.find((o) => o.key === occasion)?.own ?? []];
   const has = (all, { title }) => all.some((c) => c.title === title);
   return [...current.filter((c) => c.chosen || c.written || has(cards, c)), ...cards.filter((c) => !has(current, c)).map((c) => ({ ...c, chosen: false }))];
 }

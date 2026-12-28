@@ -15,6 +15,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Ohne Alkohol:** Beim Beitritt wählbar, statt zu trinken gibt es eine kleine Aufgabe.
 - **Pause und Countdown:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende. Im Menü lässt sich der Countdown auf jeden anderen Moment stellen, mit eigenem Glückwunsch, oder abschalten.
 - **Anlässe:** Silvester, Geburtstag, Junggesellenabschied, WG-Abend oder Familie. Jeder bringt eigene Kategorien und passende Einstellungen mit, Familie auch eigene Strafen und Schlagzeilen und kein Trinken.
+- **Deutsch oder Englisch:** Beim Eröffnen wählbar. Handys, großer Bildschirm, Kategorien, Strafen und Regeln sind dann englisch, Menü und Einstellungen bleiben deutsch. Eigene Karten erscheinen so, wie du sie geschrieben hast.
 - **Farbe und Logo:** Im Menü für jedes Quiz einstellbar, für den Bildschirm und alle Handys.
 - **Fragen wiederverwenden:** Im Menü unter „Gespeicherte Fragen“ aufheben und in ein anderes Quiz mitnehmen, auf Wunsch ganz ohne neue Fragen.
 - **Ganz ohne Trinken:** Ein Schalter in den Einstellungen macht aus allen Schlucken kleine Aufgaben, auch in den Texten.

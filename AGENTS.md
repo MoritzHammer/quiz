@@ -8,7 +8,8 @@ Vor jeder Änderung `kit/RULES.md` lesen. Dort stehen die festen Werte, die Navi
 - `src/spiel/logik.rs`: alle Regeln ohne Netz und Datenbank, Tests daneben in `logik/tests.rs`. Neue Regeln zuerst hier.
 - `src/spiel/mod.rs`: laufende Spiele im Speicher, Takt, Sicherung in `games`, Live-Verbindung (Server-Sent Events).
 - `src/spiel/host.rs`: großer Bildschirm unter `/api/spiel`. `src/spiel/gast.rs`: Handys unter `/mit`.
-- `src/karten.rs`: Kategorien und Vorrat an Strafen, Startsatz in `src/karten.json`.
+- `src/karten.rs`: Kategorien und Vorrat an Strafen, Startsatz in `src/texte/`, deutsch und englisch.
+- `web/mit/sprache.js`: Texte für Mitspieler und Bühne stehen deutsch im Code (`html` und `t` von dort), das Englische dazu in `web/mit/englisch.js`. Was dort fehlt, bleibt deutsch.
 - `web/js/`: der große Bildschirm, `spiel.js` hat je Phase einen Eintrag. `web/mit/`: die Handys und was beide brauchen.
 - `migrations/`: nur ergänzen, nie ändern.
 

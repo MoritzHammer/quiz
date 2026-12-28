@@ -3,7 +3,7 @@
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
-use super::{random, shuffle, Game, Penalty, Phase, Player, READING_MS};
+use super::{random, shuffle, Game, Lang, Penalty, Phase, Player, READING_MS};
 
 const DUEL_MS: i64 = 8_000;
 /// So lange dürfen die letzten Tipper noch unterwegs sein.
@@ -33,6 +33,27 @@ const NEW_RULES: [&str; 10] = [
     "Wer lacht, während jemand eine Strafe macht, trinkt mit.",
     "Alle sprechen sich mit „Sie“ an.",
     "Wer zuletzt aufsteht, wenn jemand „Prost“ ruft, trinkt.",
+];
+
+const DRY_RULES_EN: [&str; 6] = [
+    "Nobody says “yes” or “no”.",
+    "Nobody calls anyone by their name.",
+    "Eating and drinking with your left hand only.",
+    "Everyone speaks like royalty.",
+    "Whoever stands up takes a bow.",
+    "Every sentence ends with “ladies and gentlemen”.",
+];
+const NEW_RULES_EN: [&str; 10] = [
+    "Nobody says “yes” or “no”.",
+    "Nobody calls anyone by their name.",
+    "Drinking with your left hand only.",
+    "Whoever swears takes a sip.",
+    "Whoever looks at their phone when there is no question on drinks.",
+    "Clink glasses before every sip.",
+    "Whoever says “drink” drinks.",
+    "Whoever laughs while someone takes their penalty drinks too.",
+    "Everyone speaks like royalty.",
+    "Whoever is last to stand up when someone shouts “cheers” drinks.",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +114,7 @@ impl Game {
                 }
             }
             Event::Regel => {
-                let pool: &[&str] = if self.rules.dry { &DRY_RULES } else { &NEW_RULES };
+                let pool: &[&str] = match (self.lang, self.rules.dry) { (Lang::De, true) => &DRY_RULES, (Lang::De, false) => &NEW_RULES, (Lang::En, true) => &DRY_RULES_EN, (Lang::En, false) => &NEW_RULES_EN };
                 self.house_rule = Some(HouseRule { text: pool[random(pool.len())].into(), until: now + RULE_MS });
             }
             Event::Doppelt => self.doubled = true,

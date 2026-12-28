@@ -32,13 +32,13 @@ pub fn build(g: &Game) -> Value {
         .map(|q| {
             let answer = match &q.number {
                 Some(n) => json!({ "number": n.value, "unit": n.unit }),
-                None if q.poll => json!({ "text": if q.elected.is_empty() { "Niemand".into() } else { q.elected.join(" und ") } }),
-                None => json!({ "text": q.solution() }),
+                None if q.poll => json!({ "text": if q.elected.is_empty() { g.lang.pick("Niemand", "Nobody").into() } else { q.elected.join(g.lang.pick(" und ", " and ")) } }),
+                None => json!({ "text": q.solution(g.lang) }),
             };
             json!({ "title": q.title, "image": q.image, "author": q.author_name, "answer": answer, "asked": q.asked, "right": q.asked - q.wrong })
         })
         .collect();
-    json!({ "name": g.name, "players": players, "prizes": prizes, "questions": questions })
+    json!({ "name": g.name, "lang": g.lang, "players": players, "prizes": prizes, "questions": questions })
 }
 
 pub async fn save(db: &SqlitePool, token: &str, game: &Game, now: i64) -> anyhow::Result<()> {

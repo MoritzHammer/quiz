@@ -1,9 +1,9 @@
 // Die Seite der Mitspieler: beitreten, Fragen schreiben, tippen, Strafe wählen.
 import { api } from '/kit/js/api.js';
-import { $, html, render } from '/kit/js/dom.js';
+import { $, render } from '/kit/js/dom.js';
 import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
-import { confirmDialog, toast } from '/kit/js/ui.js';
+import { toast } from '/kit/js/ui.js';
 import { choices, picked, togglePick } from './antworten.js';
 import { AVATARS, chip, from as fromAuthor, picture, teamName } from './avatar.js';
 import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
@@ -19,6 +19,7 @@ import { headlineViews } from './schlagzeile.js';
 import { forgetDrafts, writingView } from './schreiben.js';
 import { here, setCode } from './platz.js';
 import { either, partnerName, setDry, sipsText } from './worte.js';
+import { confirmDialog, html, locale, setLang, t } from './sprache.js';
 
 initTheme();
 const root = $('#view-root');
@@ -30,7 +31,7 @@ let stop = null;
 async function send(btn, work) {
   if (btn) btn.disabled = true;
   try { await work(); haptic('success'); return true; } catch (err) {
-    toast(err.message, { kind: 'error' });
+    toast(t(err.message), { kind: 'error' });
     haptic('error');
     return false;
   } finally { if (btn) btn.disabled = false; }
@@ -48,23 +49,30 @@ async function showSeats(code) {
     const btn = e.target.closest('[data-seat]');
     if (!btn) return;
     const seat = seats.find((p) => p.id === Number(btn.dataset.seat));
-    const message = seat.online ? 'Dieser Name ist gerade an einem anderen Gerät verbunden. Machst du hier weiter, fliegt das andere raus.' : 'Dann spielst du hier mit deinen Fragen und Punkten weiter.';
-    if (!await confirmDialog({ title: `Bist du ${seat.name}?`, message, confirmLabel: 'Ja, weiterspielen' })) return;
+    const message = seat.online ? t('Dieser Name ist gerade an einem anderen Gerät verbunden. Machst du hier weiter, fliegt das andere raus.') : t('Dann spielst du hier mit deinen Fragen und Punkten weiter.');
+    if (!await confirmDialog({ title: t`Bist du ${seat.name}?`, message, confirmLabel: t('Ja, weiterspielen') })) return;
     if (await send(btn, () => api.post('/mit/api/zurueck', { code, id: seat.id, replace: true }))) play(code.trim().toUpperCase());
   };
 }
 
 const linkCode = () => location.hash.slice(1).replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase();
 
-function joinView() {
+let visit = 0;
+async function joinView() {
   stop?.abort();
   paint = painter(root);
   paintMe(html``);
   for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react]')) el.hidden = true;
   const code = linkCode();
+  const mine = ++visit;
   const quiz = about(code);
-  showName('', 'Mitspielen');
-  quiz.then((q) => { if (state) return; showName(q?.name, 'Mitspielen'); showLook(q ?? {}); });
+  // Bei schlechtem Netz lieber auf Deutsch anfangen als gar nicht.
+  const known = await Promise.race([quiz, new Promise((done) => { setTimeout(done, 3000); })]);
+  // Inzwischen kann ein anderer Code dastehen oder der Platz gefunden sein.
+  if (mine !== visit || state) return;
+  setLang(known?.lang);
+  showName(known?.name, t('Mitspielen'));
+  showLook(known ?? {});
   explainOnce(quiz);
   let face = Math.floor(Math.random() * AVATARS.length);
   let alcohol = false;
@@ -88,10 +96,10 @@ function joinView() {
       <button class="btn btn--primary is-big">Mitspielen</button>
     </form>`);
   // In einem Quiz ohne Trinken gibt es nichts zu wählen.
-  quiz.then((q) => { const el = $('[data-drinks]', root); if (el) el.hidden = Boolean(q?.dry); });
+  $('[data-drinks]', root).hidden = Boolean(known?.dry);
   const typed = () => code || $('#code', root).value;
   const drawPhoto = () => render($('[data-photo]', root), html`
-    ${photo ? html`<img class="face" src="${photo.url}" alt="Dein Foto">` : ''}<button type="button" class="btn" data-pick>${photo ? 'Anderes Foto' : 'Lieber ein eigenes Foto'}</button>`);
+    ${photo ? html`<img class="face" src="${photo.url}" alt="Dein Foto">` : ''}<button type="button" class="btn" data-pick>${photo ? t('Anderes Foto') : t('Lieber ein eigenes Foto')}</button>`);
   drawPhoto();
   const pressed = (sel, match) => { for (const b of root.querySelectorAll(sel)) b.setAttribute('aria-pressed', String(match(b))); };
   $('form', root).addEventListener('click', (e) => {
@@ -118,7 +126,7 @@ function joinView() {
     setCode(typed().trim().toUpperCase());
     forgetDrafts();
     // Klappt nur das Foto nicht, spielt man mit dem Avatar.
-    if (photo) await api.post(here('/mit/api/bild'), photo.blob).catch((err) => toast(err.message, { kind: 'error' }));
+    if (photo) await api.post(here('/mit/api/bild'), photo.blob).catch((err) => toast(t(err.message), { kind: 'error' }));
     play(typed().trim().toUpperCase());
   });
 }
@@ -131,25 +139,25 @@ function judging(s) {
   const button = (ok, label) => html`<button type="button" class="option option--${ok ? 3 : 0}" data-vote="${ok ? 'ja' : 'nein'}" aria-pressed="${mine === ok}"><span>${label}</span></button>`;
   return {
     more: 'urteil',
-    page: () => html`<div class="stack"><p class="meta-label">${s.victim.name} macht</p><p class="dare-text">${s.victim.choice.text}</p><h1 class="section-title">Geschafft?</h1><div class="answers votes" data-part="votes"></div>${s.proof ? proofButton : ''}</div>`,
-    parts: { votes: verdict === null ? html`${button(true, 'Geschafft')}${button(false, 'Nicht geschafft')}` : html`<p class="panel-title">${verdict ? 'Die Gruppe sagt: geschafft!' : 'Die Gruppe sagt: nicht geschafft!'}</p>` },
+    page: () => html`<div class="stack"><p class="meta-label">${s.victim.name} macht</p><p class="dare-text">${s.victim.choice.text}</p><h1 class="section-title">Geschafft?</h1><div class="answers votes" data-part="votes"></div>${s.proof ? proofButton() : ''}</div>`,
+    parts: { votes: verdict === null ? html`${button(true, t('Geschafft'))}${button(false, t('Nicht geschafft'))}` : html`<p class="panel-title">${verdict ? t('Die Gruppe sagt: geschafft!') : t('Die Gruppe sagt: nicht geschafft!')}</p>` },
   };
 }
 
 function myPenalty(s) {
   const { choice, failed, passed_by: from } = s.victim;
   const drink = choice?.kind === 'trinken';
-  const instead = s.me.alcohol ? `${sipsText(s.sips)} trinken` : 'Kleine Aufgabe';
+  const instead = s.me.alcohol ? t`${sipsText(s.sips)} trinken` : t('Kleine Aufgabe');
   if (choice) {
     // Solange die anderen urteilen, kann man nur noch kneifen.
     const open = s.vote?.verdict === null;
     return {
       more: choice.kind,
       page: () => html`<div class="stack">
-        <h1 class="section-title">${failed ? 'Nicht geschafft' : drink && !s.me.alcohol ? 'Kleine Aufgabe' : { wahrheit: 'Wahrheit', pflicht: 'Pflicht', trinken: 'Trinken' }[choice.kind]}</h1>
-        <p class="dare-text">${drink && s.me.alcohol ? `${sipsText(s.sips)}. Prost!` : choice.text}</p><div class="stack" data-part="done"></div></div>`,
+        <h1 class="section-title">${failed ? t('Nicht geschafft') : drink && !s.me.alcohol ? t('Kleine Aufgabe') : { wahrheit: t('Wahrheit'), pflicht: t('Pflicht'), trinken: t('Trinken') }[choice.kind]}</h1>
+        <p class="dare-text">${drink && s.me.alcohol ? t`${sipsText(s.sips)}. Prost!` : choice.text}</p><div class="stack" data-part="done"></div></div>`,
       parts: {
-        done: html`${open ? html`<p class="body-copy">Die anderen urteilen, ob du es geschafft hast.</p>` : html`${s.vote ? html`<p class="panel-title">${s.vote.verdict ? 'Geschafft!' : 'Die Gruppe sagt: nicht geschafft!'}</p>` : ''}<button type="button" class="btn btn--primary is-big" data-done>${s.vote ? 'Weiter' : 'Erledigt'}</button>`}
+        done: html`${open ? html`<p class="body-copy">Die anderen urteilen, ob du es geschafft hast.</p>` : html`${s.vote ? html`<p class="panel-title">${s.vote.verdict ? t('Geschafft!') : t('Die Gruppe sagt: nicht geschafft!')}</p>` : ''}<button type="button" class="btn btn--primary is-big" data-done>${s.vote ? t('Weiter') : t('Erledigt')}</button>`}
           ${drink || s.vote?.verdict !== null && s.vote ? '' : html`<button type="button" class="btn is-big" data-choose="trinken">Lieber: ${instead}</button>`}`,
       },
     };
@@ -157,7 +165,7 @@ function myPenalty(s) {
   return {
     page: () => html`<div class="stack">
       <h1 class="section-title">Du bist dran</h1>
-      <p class="body-copy">${from ? `${from} hat dir die Strafe mit dem Joker geschickt. ` : ''}Für Wahrheit oder Pflicht gibt es 200 Punkte.</p>
+      <p class="body-copy">${from ? t`${from} hat dir die Strafe mit dem Joker geschickt. ` : ''}Für Wahrheit oder Pflicht gibt es 200 Punkte.</p>
       <button type="button" class="option option--1" data-choose="wahrheit"><span>Wahrheit</span></button>
       <button type="button" class="option option--0" data-choose="pflicht"><span>Pflicht</span></button>
       <button type="button" class="option option--2" data-choose="trinken"><span>${instead}</span></button>
@@ -167,7 +175,7 @@ function myPenalty(s) {
   };
 }
 
-const amount = (n, unit) => `${n.toLocaleString('de-DE')} ${unit ?? ''}`.trim();
+const amount = (n, unit) => `${n.toLocaleString(locale())} ${unit ?? ''}`.trim();
 
 const guess = ({ me, question: { unit } }) => (me.answer === null ? html`<form class="stack stack--tight" data-guess>
     <div class="field"><label for="guess">Deine Zahl${unit ? ` (${unit})` : ''}</label><input class="input guess" id="guess" type="number" step="1" required autocomplete="off" disabled></div>
@@ -183,11 +191,11 @@ const views = {
     page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Du bist dabei, ${s.me.name}</h1><p class="body-copy">Gleich denkst du dir Fragen und Strafen aus. Es geht los, sobald alle da sind.</p><button type="button" class="btn" data-picture>Bild ändern</button></div>`,
     more: s.me.image ?? s.me.avatar,
   }),
-  erklaerung: () => ({ page: () => waiting('Kurz zuhören', 'Auf dem großen Bildschirm steht, wie es geht.') }),
-  kategorie: (s) => ({ page: () => waiting(s.category, 'Neue Kategorie. Schau auf den großen Bildschirm.') }),
+  erklaerung: () => ({ page: () => waiting(t('Kurz zuhören'), t('Auf dem großen Bildschirm steht, wie es geht.')) }),
+  kategorie: (s) => ({ page: () => waiting(s.category, t('Neue Kategorie. Schau auf den großen Bildschirm.')) }),
   frage: (s) => ({
     page: () => (s.question.mine
-      ? waiting('Deine Frage', 'Die anderen tippen gerade und sehen, dass sie von dir kommt.')
+      ? waiting(t('Deine Frage'), t('Die anderen tippen gerade und sehen, dass sie von dir kommt.'))
       : html`<div class="stack">
           <div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>
           ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}${fromAuthor(s.question)}<h1 class="serif-heading">${s.question.title}</h1>
@@ -206,11 +214,11 @@ const views = {
       if (s.question.poll) return pollResult(s);
       const { number, mine: own } = s.question;
       if (number && !own) {
-        return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? 'Am nächsten dran' : s.me.answer === null ? 'Nicht geschätzt' : `${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}</div>
+        return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? t('Am nächsten dran') : s.me.answer === null ? t('Nicht geschätzt') : t`${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}</div>
           <p class="body-copy">Richtig war: <strong>${amount(number.value, number.unit)}</strong></p>${fromAuthor(s.question)}</div>`;
       }
       const kind = s.question.mine ? 'calm' : s.me.right ? 'right' : 'wrong';
-      const title = { calm: 'Deine Frage', right: 'Richtig', wrong: 'Falsch' }[kind];
+      const title = { calm: t('Deine Frage'), right: t('Richtig'), wrong: t('Falsch') }[kind];
       return html`<div class="stack">
         <div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}${s.question.mine && !s.me.gained ? html`<p>Zu leicht oder zu schwer, dafür gibt es keine Punkte.</p>` : ''}</div>
         <p class="body-copy">Richtig war: <strong>${s.question.number ? amount(s.question.number.value, s.question.number.unit) : s.question.solution}</strong></p>
@@ -219,41 +227,41 @@ const views = {
     },
   }),
   auslosung: (s) => ({
-    page: () => (s.me.waiting === null ? waiting('Glück gehabt', 'Diese Strafen treffen andere.')
-      : waiting('Du bist dabei', s.me.waiting ? `Vor dir ${s.me.waiting === 1 ? 'ist noch jemand' : `sind noch ${s.me.waiting}`} dran.` : 'Du bist als Erstes dran.')),
+    page: () => (s.me.waiting === null ? waiting(t('Glück gehabt'), t('Diese Strafen treffen andere.'))
+      : waiting(t('Du bist dabei'), s.me.waiting ? t`Vor dir ${s.me.waiting === 1 ? t('ist noch jemand') : t`sind noch ${s.me.waiting}`} dran.` : t('Du bist als Erstes dran.'))),
   }),
-  duell: (s) => ({ page: () => (s.duel ? waiting('Du bist im Duell', 'Gleich tippst du, so schnell du kannst.') : waiting('Duell', 'Schau auf den großen Bildschirm.')) }),
-  tippen: (s) => (s.duel ? duelView(s, root) : { page: () => waiting('Duell', 'Feuer die beiden an!') }),
+  duell: (s) => ({ page: () => (s.duel ? waiting(t('Du bist im Duell'), t('Gleich tippst du, so schnell du kannst.')) : waiting(t('Duell'), t('Schau auf den großen Bildschirm.'))) }),
+  tippen: (s) => (s.duel ? duelView(s, root) : { page: () => waiting(t('Duell'), t('Feuer die beiden an!')) }),
   duellende: (s) => ({
-    page: () => (s.duel ? html`<div class="stack center"><h1 class="section-title">${s.duel.won ? 'Gewonnen' : 'Verloren'}</h1>${s.duel.won ? html`<p class="panel-title">+300 Punkte</p>` : glass(s.me)}</div>` : s.me.joined ? html`<div class="stack center"><h1 class="section-title">Mitgefangen</h1><p class="body-copy">${s.mate} hat verloren.</p>${glass(s.me)}</div>` : waiting('Duell', 'Schau auf den großen Bildschirm.')),
+    page: () => (s.duel ? html`<div class="stack center"><h1 class="section-title">${s.duel.won ? t('Gewonnen') : t('Verloren')}</h1>${s.duel.won ? html`<p class="panel-title">+300 Punkte</p>` : glass(s.me)}</div>` : s.me.joined ? html`<div class="stack center"><h1 class="section-title">Mitgefangen</h1><p class="body-copy">${s.mate} hat verloren.</p>${glass(s.me)}</div>` : waiting(t('Duell'), t('Schau auf den großen Bildschirm.'))),
   }),
   ereignis: (s) => ({
     page: () => ({
-      runde: () => waiting('Alle trinken', 'Einen Schluck, egal ob mit oder ohne Alkohol. Prost!'),
-      regel: () => waiting('Neue Regel', `${s.house_rule.text} Gilt zehn Minuten.`),
-      doppelt: () => waiting('Doppelte Strafe', 'Bei der nächsten Frage zählen alle Strafen doppelt.'),
+      runde: () => waiting(t('Alle trinken'), t('Einen Schluck, egal ob mit oder ohne Alkohol. Prost!')),
+      regel: () => waiting(t('Neue Regel'), t`${s.house_rule.text} Gilt zehn Minuten.`),
+      doppelt: () => waiting(t('Doppelte Strafe'), t('Bei der nächsten Frage zählen alle Strafen doppelt.')),
     }[s.event]()),
   }),
   prost: (s) => ({
     page: () => {
       if (s.me.task_now) return html`<div class="stack center"><h1 class="section-title">Kleine Aufgabe</h1>${s.me.joined ? html`<p class="body-copy">Weil ${s.mate} dran ist</p>` : ''}<p class="dare-text">${s.me.task_now}</p></div>`;
-      return s.me.sips_now ? waiting(`Trink ${sipsText(s.me.sips_now)}`, s.me.joined ? `Zusammen mit ${s.mate}. Prost!` : 'Prost!') : waiting('Du bist fein raus', either('Die anderen trinken gerade.', 'Die anderen sind gerade dran.'));
+      return s.me.sips_now ? waiting(t`Trink ${sipsText(s.me.sips_now)}`, s.me.joined ? t`Zusammen mit ${s.mate}. Prost!` : t('Prost!')) : waiting(t('Du bist fein raus'), either('Die anderen trinken gerade.', 'Die anderen sind gerade dran.'));
     },
   }),
   strafe: (s) => {
     const { victim } = s;
-    return victim.me ? myPenalty(s) : { more: s.proof ? 'foto' : '', page: () => html`${waiting(`${victim.name} ist dran`, s.me.waiting ? 'Du kommst auch noch.' : 'Schau auf den großen Bildschirm.')}${s.proof ? html`<div class="proof-row">${proofButton}</div>` : ''}`, ...(s.vote && judging(s)) };
+    return victim.me ? myPenalty(s) : { more: s.proof ? 'foto' : '', page: () => html`${waiting(t`${victim.name} ist dran`, s.me.waiting ? t('Du kommst auch noch.') : t('Schau auf den großen Bildschirm.'))}${s.proof ? html`<div class="proof-row">${proofButton()}</div>` : ''}`, ...(s.vote && judging(s)) };
   },
-  preise: () => ({ page: () => waiting('Es gibt Preise', 'Schau auf den großen Bildschirm.') }),
+  preise: () => ({ page: () => waiting(t('Es gibt Preise'), t('Schau auf den großen Bildschirm.')) }),
   ende: (s) => ({
     page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Das war es, ${s.me.name}</h1><p class="body-copy">Dein Platz kommt auf dem großen Bildschirm. Danke fürs Mitspielen!</p>${s.recap ? html`<a class="btn is-big" href="/mit/rueckblick.html#${s.recap}">Rückblick ansehen</a>` : ''}</div>`,
   }),
 };
 
 const pauseView = ({ paused, wish }) => (paused.until ? {
-  page: () => html`<div class="stack center"><h1 class="section-title">${paused.trial ? 'Probe' : 'Gleich ist es so weit'}</h1><p class="phone-clock" data-clock role="timer"></p></div>`,
+  page: () => html`<div class="stack center"><h1 class="section-title">${paused.trial ? t('Probe') : t('Gleich ist es so weit')}</h1><p class="phone-clock" data-clock role="timer"></p></div>`,
   after: (fresh) => { if (fresh) untilMidnight($('[data-clock]', root), paused.until, wish, () => haptic('success')); },
-} : { page: () => waiting('Pause', 'Gleich geht es weiter.') });
+} : { page: () => waiting(t('Pause'), t('Gleich geht es weiter.')) });
 
 root.addEventListener('submit', (e) => {
   if (!e.target.matches('[data-guess]')) return;
@@ -295,7 +303,7 @@ document.addEventListener('click', (e) => { if (state && e.target.closest('[data
 root.addEventListener('change', (e) => { if (e.target.matches('[data-proof]')) sendProof(e.target, state.step); });
 
 const bar = $('[data-react]');
-reactionBar(bar);
+const drawBar = reactionBar(bar);
 /** Die Emojis verschwinden, solange man etwas zu tun hat, damit niemand danebentippt. */
 const isBusy = (s) => (s.phase === 'frage' && !s.question.mine && s.me.answer === null) || (s.phase === 'tippen' && s.duel) || (s.phase === 'wette' && !s.bet.mine && s.bet.stake === null) || (s.phase === 'strafe' && s.victim.me) || (s.phase === 'schlagzeile' && !s.headline.mine && s.headline.vote === null);
 
@@ -311,8 +319,10 @@ function headlines(s) {
 function show(s) {
   const moved = state?.step !== s.step;
   state = s;
+  setLang(s.lang);
+  drawBar();
   setDry(s.dry);
-  showName(s.name, 'Mitspielen');
+  showName(s.name, t('Mitspielen'));
   showLook(s);
   paintMe(html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong><button type="button" class="my-picture" data-picture aria-label="Dein Bild ändern" title="Dein Bild ändern">${picture(s.me)}</button>`);
   headlines(s);
@@ -334,6 +344,7 @@ function lost(on) {
 
 function play(code) {
   setCode(code);
+  visit++;
   stop?.abort();
   stop = new AbortController();
   paint = painter(root);
@@ -349,7 +360,7 @@ async function start() {
     const { code } = await api.get(here('/mit/api/ich'));
     if (code) play(code); else joinView();
   } catch (err) {
-    render(root, html`<div class="alert-box" role="alert"><h1 class="panel-title">Keine Verbindung</h1><span>${err.message}</span><button type="button" class="btn" data-again>Noch einmal versuchen</button></div>`);
+    render(root, html`<div class="alert-box" role="alert"><h1 class="panel-title">Keine Verbindung</h1><span>${t(err.message)}</span><button type="button" class="btn" data-again>Noch einmal versuchen</button></div>`);
     $('[data-again]', root).addEventListener('click', start);
   }
 }
