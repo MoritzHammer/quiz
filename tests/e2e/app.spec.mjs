@@ -483,6 +483,8 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
   }
   await next('Spielphase starten');
   const show = page.getByText('Beweisfotos', { exact: true });
+  // Ohne den Timer: Der läuft von selbst weiter und sähe sonst aus wie die nächste Ansicht.
+  const view = () => page.locator('[data-body]').evaluate((el) => { const copy = el.cloneNode(true); for (const e of copy.querySelectorAll('[data-timer], [data-options]')) e.remove(); return copy.innerHTML; });
   let photo = false;
   let table = false;
   for (let i = 0; i < 40 && await show.count() === 0; i++) {
@@ -501,9 +503,9 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
       await check(page, 'Teamstand'); await check(phones[0], 'Rangliste am Handy');
       table = true;
     }
-    const before = await page.locator('[data-body]').innerHTML();
+    const before = await view();
     await page.locator('[data-next]').click();
-    await expect.poll(() => page.locator('[data-body]').innerHTML()).not.toBe(before);
+    await expect.poll(view).not.toBe(before);
   }
   expect({ photo, table }).toEqual({ photo: true, table: true });
   await expect(page.getByRole('img', { name: /^Beweisfoto von/ })).toHaveJSProperty('naturalWidth', 192);
