@@ -2,6 +2,7 @@
 import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { answerFields, bindAnswers } from './antworten.js';
+import { writers } from './fertig.js';
 import { photoField } from './foto.js';
 import { currentCode, here } from './platz.js';
 import { headlineForm } from './schlagzeile.js';
@@ -54,6 +55,7 @@ function draw(root, s, send) {
         <span class="grow list-row-title">${label(s, i)}</span>
         <span class="badge ${isDone(s, i) ? 'badge--done' : ''}">${isDone(s, i) ? 'Fertig' : 'Offen'}</span></button></li>`)}</ul>
       <button type="button" class="btn is-big" data-picture>Dein Bild ändern</button>
+      <section class="stack"><h2 class="panel-title">Wer ist fertig?</h2>${writers(s.writers.map((w) => (w.me ? { ...w, ready: s.ready } : w)))}</section>
     </div>`);
     $('.list', root).addEventListener('click', (e) => {
       const value = e.target.closest('[data-open]')?.dataset.open;

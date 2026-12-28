@@ -11,7 +11,7 @@ export const answerFields = ({ options, correct, also = [] }) => html`
   <fieldset class="field" data-when="wahl"><legend data-legend></legend>
     <div class="stack stack--tight">${Array.from({ length: MOST }, (_, i) => html`<div class="write-option">
       <label class="radio-box"><input type="radio" name="correct" value="${i}" ${correct === i || also.includes(i) ? html`checked` : ''} aria-label="Antwort ${i + 1} ist richtig"></label>
-      <textarea class="input" rows="1" data-option aria-label="Antwort ${i + 1}" placeholder="Antwort ${i + 1}" required maxlength="60" autocomplete="off">${options[i]}</textarea></div>`)}</div>
+      <textarea class="input" rows="1" data-option aria-label="Antwort ${i + 1}" placeholder="Antwort ${i + 1}" required maxlength="120" autocomplete="off">${options[i]}</textarea></div>`)}</div>
   </fieldset>`;
 
 /** Verdrahtet die Felder. read() liefert, was davon in die Frage gehört, grow() passt die Höhe an, check() wirft, wenn etwas fehlt. */
@@ -69,7 +69,8 @@ export function bindAnswers(form, q) {
 /** Antwortknöpfe am Handy. Sind mehrere richtig, sammelt man erst und schickt dann ab. */
 export function choices({ question: { options, multi }, me: { answer } }) {
   const mine = (i) => answer !== null && (multi ? Boolean(answer & (1 << i)) : answer === i);
-  const button = (o, i) => html`<button type="button" class="option option--${i} ${mine(i) ? 'is-mine' : ''}" ${multi ? html`data-pick="${1 << i}" aria-pressed="${mine(i)}"` : html`data-answer="${i}"`} disabled>${shape(i)}<span>${o}</span></button>`;
+  const long = options.some((o) => o.length > 60) ? 'is-long' : '';
+  const button = (o, i) => html`<button type="button" class="option option--${i} ${long} ${mine(i) ? 'is-mine' : ''}" ${multi ? html`data-pick="${1 << i}" aria-pressed="${mine(i)}"` : html`data-answer="${i}"`} disabled>${shape(i)}<span>${o}</span></button>`;
   return html`${multi ? html`<p class="body-copy"><strong>Mehrere sind richtig.</strong> Punkte gibt es nur, wenn du genau alle richtigen antippst.</p>` : ''}${options.map(button)}
     ${multi && answer === null ? html`<button type="button" class="btn btn--primary is-big" data-picks disabled>Abschicken</button>` : ''}`;
 }

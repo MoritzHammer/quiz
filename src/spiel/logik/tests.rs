@@ -120,6 +120,9 @@ fn fragen_werden_geprueft_und_gemischt() {
     assert!(g.write_question("t1", 0, d(["a", "b", "c", "d"], 4)).is_err());
     assert!(g.write_question("t1", 2, d(["a", "b", "c", "d"], 0)).is_err());
     assert!(g.next(g.step, 0).is_err(), "ohne eine einzige Frage geht es nicht los");
+    let (long, too_long) = ("ä".repeat(120), "ä".repeat(121));
+    assert!(g.write_question("t1", 0, d(["a", &too_long, "c", "d"], 0)).is_err());
+    g.write_question("t1", 0, d(["a", &long, "c", "d"], 0)).unwrap();
     write_all(&mut g);
     assert!(g.players.iter().all(Player::is_ready));
     step(&mut g, 0);

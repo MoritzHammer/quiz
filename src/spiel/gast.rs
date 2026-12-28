@@ -415,6 +415,7 @@ fn view(g: &Game, p: &Player) -> Value {
             out["headline"] = json!({ "title": h.headline(&p.name), "image": h.image, "text": h.text });
         }
         out["ready"] = json!(p.is_ready());
+        out["writers"] = g.players.iter().map(|o| json!({ "name": o.name, "avatar": o.avatar, "image": o.image, "ready": o.is_ready(), "me": o.id == p.id })).collect();
         return out;
     }
     if let Some(me) = g.duel.iter().find(|d| d.id == p.id) {

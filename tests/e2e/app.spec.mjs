@@ -966,3 +966,72 @@ test('Ohne Trinken und ein Countdown zu einem eigenen Moment', async ({ page, br
   expect(errors).toEqual([]);
   await phone.context().close();
 });
+
+test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, browser, baseURL }) => {
+  test.setTimeout(60_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.request.put('/api/spiel/regeln', { data: { rounds: 1, per_player: 1, surprises: 0, bets: 0, partners: false, headlines: false, polls: false, estimates: false } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  const phones = [];
+  for (const name of ['Emil', 'Fine']) {
+    const phone = await joinPhone(browser, baseURL, code, name, errors);
+    await phone.getByRole('button', { name: 'Mitspielen' }).click();
+    phones.push(phone);
+  }
+  const next = page.locator('[data-next]');
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(page.locator('.rule:visible')).toBeVisible();
+  // Die Regeln einzeln durchzuklicken prüft der ganze Abend.
+  expect((await page.request.post('/api/spiel/weiter', { data: { step: 1 } })).ok()).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Denkt euch was aus' })).toBeVisible();
+  await expect(page.locator('.writers--open')).toContainText(/Alle schreiben noch \(2\).*Emil.*Fine/);
+  // So lang, wie es geht: 160 Zeichen Frage, 120 Zeichen je Antwort.
+  const long = (start, n) => `${start} ${'ich habe damals wirklich gedacht, das merkt niemand, und dann '.repeat(4)}`.slice(0, n - 1).trim().padEnd(n, '.');
+  for (const phone of phones) {
+    await ownQuestion(phone);
+    await phone.getByLabel('Deine Frage').fill(long('Was ist passiert?', 160));
+    for (let i = 1; i <= 4; i++) await phone.getByLabel(`Antwort ${i}`, { exact: true }).fill(long(`Nummer ${i}:`, 120));
+    expect(await designProblems(phone)).toEqual([]);
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await phone.getByLabel(/^Wahrheit:/).fill('Wahrheit');
+    await phone.getByLabel(/^Pflicht:/).fill('Pflicht');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await expect(phone.getByRole('heading', { name: 'Alles fertig' })).toBeVisible();
+    // Wer fertig ist, steht mit Namen da, auf dem Bildschirm und auf jedem Handy.
+    if (phone !== phones[0]) continue;
+    for (const p of [page, phone]) {
+      await expect(p.locator('.writers--done')).toContainText(/Fertig \(1\).*Emil/);
+      await expect(p.locator('.writers--open')).toContainText(/Schreibt noch \(1\).*Fine/);
+      expect(await designProblems(p)).toEqual([]);
+      await p.screenshot({ path: test.info().outputPath(p === page ? 'fertig.png' : 'fertig-handy.png') });
+    }
+  }
+  await expect(phones[0].locator('.writers--done')).toContainText(/Fertig \(2\).*Emil.*Fine/);
+  for (let i = 0; i < 6 && !await page.locator('.stage-options').count(); i++) { await expect(next).toBeEnabled(); await next.click(); await page.waitForTimeout(500); }
+  await expect(page.locator('.stage-options')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.stage-options .option')).toHaveCount(4);
+  const fits = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  expect(await fits()).toBeLessThanOrEqual(0);
+  expect(await designProblems(page)).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('frage.png') });
+  const guesser = await phones[0].locator('[data-answer]').count() ? phones[0] : phones[1];
+  expect(await designProblems(guesser)).toEqual([]);
+  // Alle vier Antworten stehen da, ohne dass man scrollen muss.
+  expect(await guesser.evaluate(() => document.querySelector('.answers .option:last-of-type').getBoundingClientRect().bottom - innerHeight)).toBeLessThanOrEqual(0);
+  await guesser.screenshot({ path: test.info().outputPath('handy.png'), fullPage: true });
+  await guesser.locator('[data-answer]').first().click();
+  await expect(page.locator('.stage-solution')).toBeVisible();
+  expect(await fits()).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: test.info().outputPath('ergebnis.png') });
+  await page.request.delete('/api/spiel');
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+});
