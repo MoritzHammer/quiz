@@ -638,6 +638,8 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
     expect((await phone.request.post('/mit/api/frage', { data: { slot: 0, title: 'Wer?', options: ['1', '2', '3', '4'], correct: 0 } })).status()).toBe(204);
     expect((await phone.request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Tanz einmal um den Tisch' } })).status()).toBe(204);
   }
+  // Sonst fragt der Bildschirm nach, ob schon gestartet werden soll.
+  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
   await next('Spielphase starten');
   const show = page.getByText('Beweisfotos', { exact: true });
   // Ohne den Timer: Der läuft von selbst weiter und sähe sonst aus wie die nächste Ansicht.
