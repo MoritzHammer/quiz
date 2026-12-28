@@ -14,10 +14,11 @@ function punish({ losers }, drink) {
 
 /** rules fehlt, solange der Code noch nicht eingetippt ist. Dann steht nur da, was immer stimmt. */
 const steps = (rules) => [
-  rules?.early ? ['Jetzt schon schreiben', 'Denk dir Fragen über euch aus, dazu eine Wahrheit und eine Pflicht. Am Abend öffnest du denselben Link wieder.']
+  rules?.early ? ['Jetzt schon schreiben', 'Denk dir Fragen über euch aus, dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen. Am Abend öffnest du denselben Link wieder.']
     : ['Schreiben', 'Alle denken sich Fragen über die Runde aus, dazu eine Wahrheit und eine Pflicht.'],
   ['Raten', 'Die Frage steht auf dem großen Bildschirm, du tippst hier. Richtig gibt Punkte.'],
   ...(rules?.polls ? [['Abstimmen', 'Manchmal wählt ihr jemanden. Die meisten Stimmen heißen: trinken und Punkte.']] : []),
+  ...(rules?.headlines ? [['Schlagzeilen', 'Du lädst ein Foto zu einer frechen Überschrift hoch. Alle geben Daumen hoch oder runter.']] : []),
   ['Strafe', `${rules ? punish(rules, rules.rest_sips > 0) : 'Wer falsch liegt, muss ran oder trinkt.'} Ohne Alkohol gibt es eine kleine Aufgabe.`],
   ['Gewinnen', 'Wer am Ende die meisten Punkte hat.'],
 ];

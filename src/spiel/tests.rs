@@ -53,7 +53,7 @@ async fn ein_abend_ueber_die_api() {
     assert_eq!(raw(&app, &a.cookie, "GET", "/mit/api/regeln?code=", None).await.1["losers"], json!(2));
     assert_eq!(raw(&app, "", "GET", "/mit/api/regeln?code=IIII", None).await.1, Value::Null);
 
-    let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20, "surprises": 0, "bets": 0 });
+    let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20, "surprises": 0, "bets": 0, "headlines": false });
     assert_eq!(call(&app, "alice", "PUT", "/api/spiel/regeln", Some(rules)).await.0, 204);
     let next = |step: u32| call(&app, "alice", "POST", "/api/spiel/weiter", Some(json!({ "step": step })));
     assert_eq!(next(0).await.0, 204);
@@ -223,6 +223,37 @@ async fn rueckblick_mit_link_ohne_anmeldung_und_nur_vom_besitzer_loeschbar() {
     assert_eq!(call(&app, "alice", "GET", "/api/rueckblicke", None).await.1[0]["players"], json!(1));
     assert_eq!(call(&app, "alice", "DELETE", &mine, None).await.0, 204);
     assert_eq!(raw(&app, "", "GET", &path, None).await.0, 404);
+}
+
+#[tokio::test]
+async fn schlagzeile_kommt_beim_update_auch_zu_allen_die_fertig_sind() {
+    let state = include_str!("../../tests/staende/0.1.3-schreiben.json");
+    let config = config("schlagzeile");
+    let (kit, app, _, _) = crate::build(config.clone()).await.unwrap();
+    call(&app, "alice", "GET", "/api/karten", None).await;
+    sqlx::query("DELETE FROM cards WHERE kind = 'schlagzeile' AND title NOT LIKE 'Dieser Mann%'").execute(&kit.db).await.unwrap();
+    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, ? FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
+    kit.db.close().await;
+
+    let (_, app, _, spiele) = crate::build(config.clone()).await.unwrap();
+    let old: Value = serde_json::from_str(state).unwrap();
+    let code = old["code"].as_str().unwrap();
+    assert!(spiele.read(code, |g| Some(g.players.iter().all(|p| p.headline.as_ref().is_some_and(|h| h.title.starts_with("Dieser Mann")) && !p.is_ready()))).unwrap());
+    let phone = Phone { cookie: format!("quiz_mit={code}.{}", old["players"][0]["token"].as_str().unwrap()) };
+    // Der Vorrat gilt so, wie er gerade unter den Karten steht.
+    assert_eq!(phone.post(&app, "/mit/api/schlagzeile/neu", json!({})).await, 409, "es gibt nur eine");
+    assert_eq!(call(&app, "alice", "POST", "/api/karten", Some(json!({ "kind": "schlagzeile", "title": "{Name} tanzt auf dem Tisch" }))).await.0, 204);
+    let (status, new) = raw(&app, &phone.cookie, "POST", "/mit/api/schlagzeile/neu", Some(json!({}))).await;
+    let name = old["players"][0]["name"].as_str().unwrap();
+    assert_eq!((status, new["title"].as_str().unwrap()), (200, format!("{name} tanzt auf dem Tisch").as_str()));
+    assert_eq!(phone.post(&app, "/mit/api/schlagzeile", json!({ "image": "fremd" })).await, 400);
+    // Die Zuteilung übersteht den nächsten Neustart.
+    spiele.tick(now()).await.unwrap();
+    let given = |s: &Spiele| s.read(code, |g| Some(g.players.iter().map(|p| p.headline.clone()).collect::<Vec<_>>())).unwrap();
+    let before = given(&spiele);
+    spiele.kit.db.close().await;
+    let (_, _, _, spiele) = crate::build(config).await.unwrap();
+    assert_eq!(given(&spiele), before);
 }
 
 /// Steht alles aus `old` auch in `new`? Neue Felder dürfen dazukommen.

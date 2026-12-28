@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::{Game, Player};
+use super::{Game, Headline, Player};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Prize {
@@ -31,6 +31,7 @@ impl Game {
                 format!("In {} Sekunden richtig getippt", format!("{:.1}", -ms as f64 / 1000.0).replace('.', ","))
             }),
             best("Bester Riecher", 1, &|p| p.bet_sum, &|n| format!("{n} Punkte mit Wetten gewonnen")),
+            self.front_page(),
             self.meanest(),
             best("Schluckspecht des Abends", 1, &|p| p.sips.into(), &|n| if n == 1 { "1 Schluck".into() } else { format!("{n} Schlucke") }),
         ]
@@ -52,6 +53,19 @@ impl Game {
             prize("Trinken noch einmal zusammen", last.score, "Das schwächste Team des Abends".into()),
             prize("Siegerteam", first.score, format!("Im Schnitt {} Punkte", first.score)),
         ]
+    }
+
+    /// Das Foto mit den meisten Daumen nach oben, die nach unten abgezogen.
+    fn front_page(&self) -> Option<Prize> {
+        let shown = || self.players.iter().filter_map(|p| p.headline.as_ref().filter(|h| h.played && h.up > h.down).map(|h| (p, h)));
+        let lead = |h: &Headline| h.up - h.down;
+        let top = shown().map(|(_, h)| lead(h)).max()?;
+        let who: Vec<_> = shown().filter(|(_, h)| lead(h) == top).collect();
+        let text = match who[..] {
+            [(p, h)] => format!("„{}“", h.headline(&p.name)),
+            _ => format!("Je {top} Daumen mehr nach oben als nach unten"),
+        };
+        Some(Prize { title: "Titelseite des Abends", who: who.iter().map(|w| w.0.id).collect(), text })
     }
 
     /// Die Frage, bei der der größte Anteil daneben lag.

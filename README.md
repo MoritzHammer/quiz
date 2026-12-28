@@ -6,7 +6,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 
 1. **Beitreten:** Alle scannen den QR-Code, geben ihren Namen ein und wählen einen Avatar oder ein Foto.
 2. **Erklärung:** Der große Bildschirm erklärt die Regeln Punkt für Punkt.
-3. **Überlegungsphase:** Jeder schreibt Fragen zu zufälligen Kategorien, dazu eine Wahrheit und eine Pflicht.
+3. **Überlegungsphase:** Jeder schreibt Fragen zu zufälligen Kategorien, dazu eine Wahrheit und eine Pflicht. Außerdem lädt jeder ein eigenes Foto zu einer frechen Schlagzeile hoch.
 4. **Spielphase, Kategorie für Kategorie:** tippen, Lösung, dann die Strafen der Reihe nach, zum Schluss trinken die übrigen Falschtipper. Wer die Frage geschrieben hat, setzt aus.
 5. **Preise und Siegerehrung:** Schluckspecht des Abends, gemeinste Frage und mehr. Dann fährt die Tabelle von unten nach oben.
 
@@ -16,12 +16,15 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Pause und Mitternacht:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende.
 - **Eigener Name:** Jedes Quiz heißt, wie du willst, einstellbar beim Eröffnen und im Menü. Ohne Namen einfach „Quiz“.
 - **Kurz erklärt:** Beim ersten Öffnen des Links steht am Handy, wie es geht, passend zu den Einstellungen. Danach über das Fragezeichen oben.
-- **Feste Fragen:** Wo die Kategorie schon die Frage ist, schreibt man nur noch vier Antworten. Unter Karten für jede Kategorie einstellbar.
+- **Schlagzeilen:** Zwischen den Fragen kommt immer wieder ein Foto mit seiner Überschrift auf den Bildschirm, alle anderen geben Daumen hoch oder runter. Hoch bringt 500 Punkte, runter kostet 500 und heißt trinken, bei Gleichstand wird nur getrunken. Die Überschriften stehen unter „Karten“, abschalten geht in den Einstellungen. Im Rückblick zum Teilen sind diese Fotos nicht.
+- **Zwei bis vier Antworten:** Jede Frage kann eine oder mehrere richtige Antworten haben. Bei mehreren zählt nur, wer genau alle richtigen wählt.
+- **Preis schätzen (aus, bis man sie aussucht):** Kategorie für „Was hat das wirklich gekostet?“, das Handy schlägt gleich eine Schätzfrage in Euro vor.
+- **Feste Fragen:** Wo die Kategorie schon die Frage ist, schreibt man nur noch die Antworten. Unter Karten für jede Kategorie einstellbar.
 - **Eigenes Bild:** Ein Gesicht aussuchen oder ein Foto zuschneiden, auch noch nach dem Beitreten.
 - **Fotofragen:** Zu jeder Frage passt ein Foto vom Handy.
 - **Geheimer Link:** Unter „Karten, Kategorien“ einschalten und verschicken. Damit bearbeiten andere deine Kategorien ohne Anmeldung, löschen können sie nichts. Abschalten geht jederzeit.
 - **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert.
-- **Schätzfragen:** Statt vier Antworten ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
+- **Schätzfragen:** Statt Antworten zur Auswahl ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
 - **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
 - **Abstimmungen:** „Wer von uns würde am ehesten …?“ Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert 500 Punkte.
 - **Trinkpartner:** Je Kategorie werden zwei ausgelost. Trinkt einer, trinkt der andere mit.

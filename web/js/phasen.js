@@ -5,6 +5,7 @@ import { countdown, untilMidnight } from '/mit/live.js';
 import { confetti, finale } from './rangliste.js';
 import { rulesList, sipsText } from './regeln.js';
 import { groupPhases } from './runde.js';
+import { headlinePhases } from './schlagzeile.js';
 import { play } from './ton.js';
 
 const penaltyName = { wahrheit: 'Wahrheit', pflicht: 'Pflicht', trinken: 'Trinken' };
@@ -12,7 +13,7 @@ const byId = (s, id) => s.players.find((p) => p.id === id);
 const faces = (s, ids) => ids.map((id) => byId(s, id)).filter(Boolean).map((p) => chip(p));
 const people = (s, ids) => html`<div class="people people--${ids.length > 8 ? 'many' : 'few'}">${faces(s, ids)}</div>`;
 const middle = (content) => html`<div class="stage-middle">${content}</div>`;
-const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zählt doppelt' : s.doubled ? 'Doppelte Strafe' : `${s.category.title}, Frage ${s.index + 1} von ${s.count}`}</p>`;
+const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zählt doppelt' : s.doubled ? 'Doppelte Strafe' : `${s.category.title}, Frage ${s.index + 1} von ${s.count}`}${s.question.multi ? ', mehrere richtig' : ''}</p>`;
 
 /** Von wem die Frage kommt. Wer nicht mehr mitspielt, behält den Namen. */
 const from = (s) => html`<div class="stage-from"><span>Frage von</span>${chip(byId(s, s.question.author_id) ?? { name: s.question.author, avatar: 0 })}</div>`;
@@ -20,6 +21,7 @@ const from = (s) => html`<div class="stage-from"><span>Frage von</span>${chip(by
 /** Je Phase: page (einmal je Schritt), parts (was sich darin ändert), next (Text des Hauptknopfs), after (nach dem Zeichnen). */
 export const phases = {
   ...groupPhases,
+  ...headlinePhases((s) => glasses(s)),
   lobby: (s) => ({
     page: () => html`<div class="lobby">
         <div class="stack lobby-join"><img class="qr" src="/api/spiel/qr.svg" alt="QR-Code zum Mitspielen" width="400" height="400">
@@ -64,11 +66,11 @@ export const phases = {
   ergebnis: (s) => {
     if (s.question.poll) return polled(s);
     if (s.question.estimate) return estimated(s);
-    const { correct, options, title } = s.question;
+    const { corrects, options, title } = s.question;
     const winner = s.winner && (byId(s, s.winner.id) ?? { name: s.winner.name, avatar: 0 });
     return {
       page: () => middle(html`<p class="stage-text">${title}</p>
-        <h1 class="stage-solution option option--${correct}">${shape(correct)}<span>${options[correct]}</span></h1>
+        <h1 class="stage-solutions ${corrects.length > 1 ? 'is-several' : ''}">${corrects.map((i) => html`<span class="stage-solution option option--${i}">${shape(i)}<span>${options[i]}</span></span>`)}</h1>
         <p class="stage-lead">${s.right ? `${s.right} von ${s.guessers} ${s.right === 1 ? 'lag' : 'lagen'} richtig` : 'Niemand lag richtig'}</p>
         ${winner ? html`<div class="row stage-fastest"><span>Am schnellsten:</span>${chip(winner)}<span>+${s.winner.gained}</span></div>` : ''}
         ${from(s)}`),

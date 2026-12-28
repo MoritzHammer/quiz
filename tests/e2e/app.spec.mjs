@@ -74,6 +74,8 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await page.getByLabel('Fragen, die jeder schreibt').selectOption('1');
   await expect(page.getByLabel(/^Joker/)).toBeChecked();
   await page.getByLabel('Überraschungen zwischendurch').selectOption('0');
+  await expect(page.getByLabel(/^Schlagzeilen/)).toBeChecked();
+  await page.getByLabel(/^Schlagzeilen/).uncheck();
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -279,7 +281,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
 
 test('Karte anlegen, finden, löschen und zurückholen', async ({ page }) => {
   await page.goto('/#/karten');
-  await expect(page.locator('.list-row')).toHaveCount(20);
+  await expect(page.locator('.list-row')).toHaveCount(21);
   await page.getByRole('button', { name: 'Pflicht' }).click();
   await expect(page.locator('.list-row')).toHaveCount(20);
   await page.getByRole('button', { name: '+ Karte' }).click();
@@ -366,7 +368,7 @@ test('Fragen schon vor dem Abend schreiben, am Abend mit demselben Handy weiter'
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');
   await page.request.post('/api/spiel', { data: {} });
-  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 3, early: true } });
+  await page.request.put('/api/spiel/regeln', { data: { headlines: false, per_player: 1, rounds: 3, early: true } });
   await page.goto('/#/');
   const code = await page.locator('.stage-code').innerText();
   const errors = [];
@@ -404,7 +406,7 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
   await page.request.delete('/api/spiel');
   await page.request.post('/api/spiel', { data: {} });
   // Surprises 1 heißt: Nach der zweiten Frage kommt sicher etwas, ohne Ereignisse also ein Duell.
-  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, surprises: 1, events: false, prizes: false, losers: 1, partners: false, bets: 0 } });
+  await page.request.put('/api/spiel/regeln', { data: { headlines: false, per_player: 1, rounds: 1, surprises: 1, events: false, prizes: false, losers: 1, partners: false, bets: 0 } });
   await page.goto('/#/');
   const code = await page.locator('.stage-code').innerText();
   const errors = [];
@@ -509,7 +511,7 @@ test('Abstimmung: Wer die meisten Stimmen hat, trinkt und bekommt Punkte', async
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');
   await page.request.post('/api/spiel', { data: {} });
-  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, surprises: 0, prizes: false, partners: false, bets: 0, early: true } });
+  await page.request.put('/api/spiel/regeln', { data: { headlines: false, per_player: 1, rounds: 1, surprises: 0, prizes: false, partners: false, bets: 0, early: true } });
   await page.goto('/#/');
   const code = await page.locator('.stage-code').innerText();
   const errors = [];
@@ -608,7 +610,7 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
   await expect(page.getByLabel('Teams', { exact: true })).toHaveValue('0');
   await expect(page.getByLabel(/^Beweisfotos/)).not.toBeChecked();
   await page.keyboard.press('Escape');
-  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 2, surprises: 0, prizes: false, losers: 1, partners: false, bets: 0, vote: false, teams: 2, proofs: true } });
+  await page.request.put('/api/spiel/regeln', { data: { headlines: false, per_player: 1, rounds: 2, surprises: 0, prizes: false, losers: 1, partners: false, bets: 0, vote: false, teams: 2, proofs: true } });
   const code = await page.locator('.stage-code').innerText();
   const errors = [];
   page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
@@ -677,7 +679,7 @@ test('Feste Frage: nur Antworten schreiben, am Abend steht der Name dabei', asyn
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');
   await page.request.post('/api/spiel', { data: { categories: ['Bettgeflüster'] } });
-  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, early: true, surprises: 0, bets: 0, partners: false } });
+  await page.request.put('/api/spiel/regeln', { data: { headlines: false, per_player: 1, rounds: 1, early: true, surprises: 0, bets: 0, partners: false } });
   await page.goto('/#/');
   const code = await page.locator('.stage-code').innerText();
   const errors = [];
@@ -757,4 +759,115 @@ test('Jedes Quiz hat seinen Namen, am Bildschirm und am Handy', async ({ page, b
   await expect(mark).toHaveText(long);
   expect(errors).toEqual([]);
   await page.request.delete('/api/spiel');
+});
+
+test('Schlagzeilen: Foto hochladen, zwischen den Fragen Daumen hoch oder runter', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten?art=schlagzeile');
+  await expect(page.locator('.list-row')).toHaveCount(34);
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: { categories: ['Preis schätzen', 'Red Flags'] } });
+  await page.request.put('/api/spiel/regeln', { data: { per_player: 2, rounds: 2, early: true, surprises: 0, bets: 0, partners: false, prizes: false, losers: 1, rest_sips: 0 } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const check = async (p, where) => {
+    await p.mouse.move(0, 0);
+    await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    expect({ [where]: await designProblems(p) }).toEqual({ [where]: [] });
+  };
+  const names = ['Anna', 'Ben', 'Cem'];
+  const phones = [];
+  for (const name of names) {
+    const phone = await joinPhone(browser, baseURL, code, name, errors);
+    phones.push(phone);
+    await phone.getByRole('button', { name: 'Mitspielen' }).click();
+    for (let i = 0; i < 2; i++) {
+      await expect(phone.getByText(`Schritt ${i + 1} von 4, Kategorie`)).toBeVisible();
+      await expect(phone.getByText('nur das grobe Thema')).toBeVisible();
+      await ownQuestion(phone);
+      await phone.getByLabel('Deine Frage').fill(`${name} fragt ${i}`);
+      if (await phone.getByRole('heading', { name: 'Preis schätzen' }).isVisible()) {
+        // Beim Preis steht gleich die Schätzfrage in Euro da.
+        await expect(phone.getByRole('button', { name: 'Zahl', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(phone.getByLabel(/^Einheit/)).toHaveValue('Euro');
+        await phone.getByRole('button', { name: 'Antworten', exact: true }).click();
+      }
+      // Drei Antworten, zwei davon richtig. Die Auswahl übersteht das Neuladen.
+      await phone.getByRole('button', { name: '3', exact: true }).click();
+      await expect(phone.getByLabel('Antwort 4', { exact: true })).toBeHidden();
+      for (const [n, text] of ['Richtig A', 'Falsch', 'Richtig B'].entries()) await phone.getByLabel(`Antwort ${n + 1}`, { exact: true }).fill(text);
+      await phone.getByLabel('Mehrere Antworten sind richtig').check();
+      await phone.getByRole('button', { name: 'Speichern' }).click();
+      await expect(phone.getByText('Markiere mindestens zwei richtige Antworten.').first()).toBeVisible();
+      await phone.getByLabel('Antwort 3 ist richtig').check();
+      if (name === 'Anna') {
+        await phone.reload();
+        await expect(phone.getByLabel('Antwort 1 ist richtig')).toBeChecked();
+        await expect(phone.getByLabel('Antwort 3 ist richtig')).toBeChecked();
+        await check(phone, 'Mehrere richtige schreiben');
+      }
+      await phone.getByRole('button', { name: 'Speichern' }).click();
+    }
+    await phone.getByLabel(/^Wahrheit:/).fill('W');
+    await phone.getByLabel(/^Pflicht:/).fill('P');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await expect(phone.getByText('Schritt 4 von 4: dein Foto zur Schlagzeile')).toBeVisible();
+    await expect(phone.getByText('Bitte keine Nacktbilder')).toBeVisible();
+    const title = phone.locator('.headline');
+    const first = await title.innerText();
+    await phone.getByRole('button', { name: 'Andere Schlagzeile' }).click();
+    await expect(title).not.toHaveText(first);
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await expect(phone.getByText('Es fehlt noch dein Foto.').first()).toBeVisible();
+    await phone.locator('#headline-photo').setInputFiles('../../web/icons/icon-192.png');
+    await expect(phone.getByAltText('Dein Foto zur Schlagzeile')).toHaveJSProperty('complete', true);
+    await phone.getByLabel(/^Dein Text dazu/).fill(`Text von ${name}`);
+    if (name === 'Anna') await check(phone, 'Schlagzeile schreiben');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await expect(phone.getByRole('heading', { name: 'Alles fertig' })).toBeVisible();
+  }
+  await expect(page.getByText('3 dabei, 3 mit dem Schreiben fertig')).toBeVisible();
+  const forward = page.locator('[data-next]');
+  await forward.click();
+  const until = async (selector) => {
+    for (let i = 0; i < 40 && !await page.locator(selector).count(); i++) { await forward.click(); await page.waitForTimeout(150); }
+  };
+  await until('.stage-question');
+  // Nur genau alle richtigen zählen. Der eine tippt beide an, der andere nur eine.
+  const by = (await page.locator('.stage-question').innerText()).split(' ')[0];
+  const [full, half] = phones.filter((_, i) => names[i] !== by);
+  await expect(page.locator('.stage-crumb')).toContainText('mehrere richtig');
+  for (const [phone, wanted] of [[full, /^Richtig/], [half, /^Richtig A/]]) {
+    await expect(phone.locator('[data-picks]')).toBeEnabled({ timeout: 6000 });
+    for (const b of await phone.locator('[data-pick]').filter({ hasText: wanted }).all()) await b.click();
+    if (phone === full) { await check(phone, 'Mehrere antippen'); await check(page, 'Frage mit mehreren'); }
+    await phone.getByRole('button', { name: 'Abschicken' }).click();
+  }
+  await expect(full.getByRole('heading', { name: 'Richtig', exact: true })).toBeVisible();
+  await expect(half.getByRole('heading', { name: 'Falsch', exact: true })).toBeVisible();
+  await expect(page.locator('.stage-solution')).toHaveText([/^Richtig/, /^Richtig/]);
+  await check(page, 'Mehrere Lösungen');
+  await until('.front');
+  // Drei Fotos, drei Urteile: hoch, Gleichstand, runter.
+  for (const [up, title] of [[2, 'Daumen hoch für'], [1, 'Gleichstand'], [0, 'Daumen runter für']]) {
+    await until('.front');
+    const owner = names.indexOf((await page.locator('.front .chip').innerText()).trim());
+    const voters = phones.filter((_, i) => i !== owner);
+    await expect(phones[owner].getByRole('heading', { name: 'Dein Foto' })).toBeVisible();
+    if (up === 2) { await check(page, 'Schlagzeile'); await check(voters[0], 'Daumen am Handy'); }
+    for (const [i, phone] of voters.entries()) await phone.getByRole('button', { name: i < up ? 'Daumen hoch' : 'Daumen runter' }).click();
+    await expect(page.locator('.stage-title')).toContainText(title);
+    // Ohne Alkohol gibt es bei Gleichstand und Daumen runter eine kleine Aufgabe.
+    await expect(phones[owner].locator('.dare-text')).toHaveCount(up === 2 ? 0 : 1);
+    await check(page, title); await check(phones[owner], `${title} am Handy`); await check(voters[0], `${title} bei den anderen`);
+    await forward.click();
+    await expect(page.locator('.thumbs')).toHaveCount(0);
+  }
+  await page.request.delete('/api/spiel');
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
 });

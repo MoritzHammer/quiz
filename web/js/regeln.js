@@ -10,10 +10,10 @@ export function played({ rules, players }) {
   return rules.questions ? Math.min(rules.questions, written) : written;
 }
 
-/** Geschätzt: je Frage 20 Sekunden zum Lesen und Auflösen, je Strafe 45, dazu zehn Minuten zum Schreiben. */
+/** Geschätzt: je Frage 20 Sekunden zum Lesen und Auflösen, je Strafe 45, je Schlagzeile 40, dazu zehn Minuten zum Schreiben. */
 export function duration(s) {
   const penalties = Math.min(s.rules.losers, Math.ceil((s.players.length - 1) / 2));
-  const minutes = 10 + (played(s) * (s.rules.seconds + 20 + penalties * 45)) / 60;
+  const minutes = 10 + (played(s) * (s.rules.seconds + 20 + penalties * 45) + (s.rules.headlines ? s.players.length * 40 : 0)) / 60;
   const steps = Math.max(1, Math.round(minutes / 15));
   if (steps < 4) return `${steps * 15} Minuten`;
   return `${(steps / 4).toLocaleString('de-DE')} ${steps === 4 ? 'Stunde' : 'Stunden'}`;
@@ -33,9 +33,10 @@ function penalty(rules) {
 const hasSurprises = (rules) => rules.surprises > 0 && (rules.duels || rules.events);
 
 const steps = (rules) => [
-  ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} dazu eine Wahrheit und eine Pflicht.`],
+  ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen.`],
   ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.${rules.estimates ? ' Bei Schätzfragen zählt, wer am nächsten dran ist.' : ''}`],
   ...(rules.polls ? [['Manchmal wird abgestimmt', `Wer von uns würde eher …? Die Person mit den meisten Stimmen bekommt 500 Punkte und ${rules.sips === 1 ? 'einen Schluck' : `${rules.sips} Schlucke`}.`]] : []),
+  ...(rules.headlines ? [['Zwischendurch eine Schlagzeile', 'Jeder hat ein Foto zu einer Überschrift. Ihr gebt Daumen hoch oder runter: 500 Punkte dazu oder weg. Bei runter und bei Gleichstand wird getrunken.']] : []),
   ['Wer falsch liegt, zahlt', penalty(rules)],
   ...(rules.losers ? [
     ['Wahrheit, Pflicht oder trinken', `Mitmachen bringt 200 Punkte. Wer kneift, trinkt ${sipsText(rules.sips)}. Ohne Alkohol gibt es stattdessen eine kleine Aufgabe.`],

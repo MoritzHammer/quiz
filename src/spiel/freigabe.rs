@@ -126,7 +126,7 @@ mod tests {
         let path = format!("/mit/api/kategorien/{}", url.split_once('#').unwrap().1);
 
         let (status, items) = guest(&app, "GET", &path, None).await;
-        assert_eq!((status, items.as_array().unwrap().len()), (200, 20));
+        assert_eq!((status, items.as_array().unwrap().len()), (200, 21));
         let first = &items[0]["id"];
         assert_eq!(guest(&app, "POST", &path, Some(json!({ "title": "Aus dem Link", "kind": "wahrheit" }))).await.0, 204);
         assert_eq!(guest(&app, "POST", &path, Some(json!({ "title": " " }))).await.0, 400);

@@ -1,4 +1,6 @@
 // Fotos vom Handy verkleinern. Spart Datenvolumen, und das Original verlässt das Handy nie.
+import { api } from '/kit/js/api.js';
+import { $, html, render } from '/kit/js/dom.js';
 
 /** Das ganze Bild, die längere Seite höchstens size Pixel. */
 export async function shrink(file, { size }) {
@@ -13,4 +15,26 @@ export async function shrink(file, { size }) {
   } catch {
     throw new Error('Dieses Bild lässt sich nicht lesen. Nimm ein anderes.');
   } finally { URL.revokeObjectURL(img.src); }
+}
+
+/** Ein Foto im Formular: aufnehmen oder aussuchen, ansehen, wieder entfernen. add: Text des Knopfs, get und set: das Bild, input: das Dateifeld. */
+export function photoField({ form, input, add, alt, get, set, send }) {
+  const host = $('[data-photo]', form);
+  const show = () => render(host, get()
+    ? html`<img class="photo" src="/mit/bild/${get()}?gross=1" alt="${alt}"><button type="button" class="btn" data-drop>Foto entfernen</button>`
+    : html`<button type="button" class="btn" data-add>${add}</button>`);
+  show();
+  host.addEventListener('click', (e) => {
+    if (e.target.closest('[data-add]')) input.click();
+    if (e.target.closest('[data-drop]')) { set(null); show(); }
+  });
+  input.addEventListener('change', async () => {
+    const [file] = input.files;
+    if (!file) return;
+    const btn = $('[data-add]', host);
+    btn.textContent = 'Foto wird gesendet';
+    await send(btn, async () => { set((await api.post('/mit/api/foto', await shrink(file, { size: 1200 }))).image); });
+    input.value = '';
+    if (host.isConnected) show();
+  });
 }

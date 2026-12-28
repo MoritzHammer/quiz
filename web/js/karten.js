@@ -5,13 +5,14 @@ import { haptic } from '/kit/js/touch.js';
 import { openModal, toast } from '/kit/js/ui.js';
 import { share } from './leitung.js';
 
-export const KINDS = { kategorie: 'Kategorie', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol' };
-const PLURAL = { kategorie: 'Kategorien', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol' };
+export const KINDS = { kategorie: 'Kategorie', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol', schlagzeile: 'Schlagzeile' };
+const PLURAL = { kategorie: 'Kategorien', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol', schlagzeile: 'Schlagzeilen' };
 const INFO = {
   kategorie: 'Jeder denkt sich Fragen zu zufälligen Kategorien aus. Welche drankommen, suchst du beim Eröffnen aus.',
   wahrheit: 'Vorrat, falls die Fragen der Mitspieler ausgehen.',
   pflicht: 'Vorrat, falls die Aufgaben der Mitspieler ausgehen.',
   ersatz: 'Kleine Aufgaben für alle, die ohne Alkohol spielen. Sie machen das, statt zu trinken.',
+  schlagzeile: 'Jeder bekommt eine und lädt ein passendes Foto hoch. Aus {Name} wird der Name der Person. Gilt auch im offenen Spiel für alle, die noch eine ziehen.',
 };
 
 export async function cardsView({ root, query, signal }) {
@@ -77,7 +78,7 @@ export function openCard({ card = null, onSaved }) {
       <div class="field"><label for="card-title">Text</label><input class="input" id="card-title" required autocomplete="off" value="${card?.title}"></div>
       <div class="field" data-hint><label for="card-hint">Hinweis oder Beispiel</label><input class="input" id="card-hint" maxlength="160" autocomplete="off" value="${card?.hint}"></div>
       <div class="field" data-hint><label for="card-question">Feste Frage (freiwillig)</label><input class="input" id="card-question" maxlength="120" autocomplete="off" placeholder="Was davon ist {Name} passiert?" value="${card?.question}">
-        <p class="hint">Dann schreiben alle nur noch vier Antworten. Aus {Name} wird der Name der Person.</p></div>
+        <p class="hint">Dann schreiben alle nur noch die Antworten. Aus {Name} wird der Name der Person.</p></div>
       <div class="form-actions">${card ? html`<button type="button" class="btn btn--danger" data-delete>Löschen</button>` : ''}<button class="btn btn--primary">Speichern</button></div>
     </form>`,
   });
