@@ -4,10 +4,12 @@ import { $, html, render } from '/kit/js/dom.js';
 import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
-import { avatar, AVATARS, chip, picture, shape } from './avatar.js';
+import { avatar, AVATARS, chip, picture, shape, teamName } from './avatar.js';
 import { duelView } from './duell.js';
 import { shrink } from './foto.js';
 import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
+import { reactionBar } from './reaktion.js';
+import { betResult, groupViews, proofButton, sendProof } from './runde.js';
 import { forgetDrafts, writingView } from './schreiben.js';
 
 initTheme();
@@ -50,7 +52,7 @@ function joinView() {
   stop?.abort();
   paint = painter(root);
   render($('[data-me]'), html``);
-  $('[data-rule]').hidden = true;
+  for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react]')) el.hidden = true;
   const code = location.hash.slice(1).replace(/[^a-z]/gi, '').slice(0, 4).toUpperCase();
   let face = Math.floor(Math.random() * AVATARS.length);
   let alcohol = false;
@@ -113,7 +115,7 @@ function judging(s) {
   const button = (ok, label) => html`<button type="button" class="option option--${ok ? 3 : 0}" data-vote="${ok ? 'ja' : 'nein'}" aria-pressed="${mine === ok}"><span>${label}</span></button>`;
   return {
     more: 'urteil',
-    page: () => html`<div class="stack"><p class="meta-label">${s.victim.name} macht</p><p class="dare-text">${s.victim.choice.text}</p><h1 class="section-title">Geschafft?</h1><div class="answers votes" data-part="votes"></div></div>`,
+    page: () => html`<div class="stack"><p class="meta-label">${s.victim.name} macht</p><p class="dare-text">${s.victim.choice.text}</p><h1 class="section-title">Geschafft?</h1><div class="answers votes" data-part="votes"></div>${s.proof ? proofButton : ''}</div>`,
     parts: { votes: verdict === null ? html`${button(true, 'Geschafft')}${button(false, 'Nicht geschafft')}` : html`<p class="panel-title">${verdict ? 'Die Gruppe sagt: geschafft!' : 'Die Gruppe sagt: nicht geschafft!'}</p>` },
   };
 }
@@ -159,6 +161,7 @@ const guess = ({ me, question: { unit } }) => (me.answer === null ? html`<form c
 const glass = (me) => (me.task_now ? html`<p class="dare-text">${me.task_now}</p>` : me.sips_now ? html`<p class="dare-text">Trink ${sipsText(me.sips_now)}. Prost!</p>` : '');
 
 const views = {
+  ...groupViews(root),
   lobby: (s) => ({
     page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Du bist dabei, ${s.me.name}</h1><p class="body-copy">Gleich denkst du dir Fragen und Strafen aus. Es geht los, sobald alle da sind.</p></div>`,
     more: s.me.image,
@@ -185,13 +188,13 @@ const views = {
     page: () => {
       const { number, mine: own } = s.question;
       if (number && !own) {
-        return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? 'Am nächsten dran' : s.me.answer === null ? 'Nicht geschätzt' : `${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}</div>
+        return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? 'Am nächsten dran' : s.me.answer === null ? 'Nicht geschätzt' : `${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}</div>
           <p class="body-copy">Richtig war: <strong>${amount(number.value, number.unit)}</strong></p></div>`;
       }
       const kind = s.question.mine ? 'calm' : s.me.right ? 'right' : 'wrong';
       const title = { calm: 'Deine Frage', right: 'Richtig', wrong: 'Falsch' }[kind];
       return html`<div class="stack">
-        <div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${s.question.mine && !s.me.gained ? html`<p>Zu leicht oder zu schwer, dafür gibt es keine Punkte.</p>` : ''}</div>
+        <div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}${s.question.mine && !s.me.gained ? html`<p>Zu leicht oder zu schwer, dafür gibt es keine Punkte.</p>` : ''}</div>
         <p class="body-copy">Richtig war: <strong>${s.question.number ? amount(s.question.number.value, s.question.number.unit) : s.question.solution}</strong></p>
       </div>`;
     },
@@ -203,7 +206,7 @@ const views = {
   duell: (s) => ({ page: () => (s.duel ? waiting('Du bist im Duell', 'Gleich tippst du, so schnell du kannst.') : waiting('Duell', 'Schau auf den großen Bildschirm.')) }),
   tippen: (s) => (s.duel ? duelView(s, root) : { page: () => waiting('Duell', 'Feuer die beiden an!') }),
   duellende: (s) => ({
-    page: () => (s.duel ? html`<div class="stack center"><h1 class="section-title">${s.duel.won ? 'Gewonnen' : 'Verloren'}</h1>${s.duel.won ? html`<p class="panel-title">+300 Punkte</p>` : glass(s.me)}</div>` : waiting('Duell', 'Schau auf den großen Bildschirm.')),
+    page: () => (s.duel ? html`<div class="stack center"><h1 class="section-title">${s.duel.won ? 'Gewonnen' : 'Verloren'}</h1>${s.duel.won ? html`<p class="panel-title">+300 Punkte</p>` : glass(s.me)}</div>` : s.me.joined ? html`<div class="stack center"><h1 class="section-title">Mitgefangen</h1><p class="body-copy">${s.mate} hat verloren.</p>${glass(s.me)}</div>` : waiting('Duell', 'Schau auf den großen Bildschirm.')),
   }),
   ereignis: (s) => ({
     page: () => ({
@@ -214,17 +217,14 @@ const views = {
   }),
   prost: (s) => ({
     page: () => {
-      if (s.me.task_now) return html`<div class="stack center"><h1 class="section-title">Kleine Aufgabe</h1><p class="dare-text">${s.me.task_now}</p></div>`;
-      return s.me.sips_now ? waiting(`Trink ${sipsText(s.me.sips_now)}`, 'Prost!') : waiting('Du bist fein raus', 'Die anderen trinken gerade.');
+      if (s.me.task_now) return html`<div class="stack center"><h1 class="section-title">Kleine Aufgabe</h1>${s.me.joined ? html`<p class="body-copy">Weil ${s.mate} dran ist</p>` : ''}<p class="dare-text">${s.me.task_now}</p></div>`;
+      return s.me.sips_now ? waiting(`Trink ${sipsText(s.me.sips_now)}`, s.me.joined ? `Zusammen mit ${s.mate}. Prost!` : 'Prost!') : waiting('Du bist fein raus', 'Die anderen trinken gerade.');
     },
   }),
   strafe: (s) => {
     const { victim } = s;
-    return victim.me ? myPenalty(s) : { page: () => waiting(`${victim.name} ist dran`, s.me.waiting ? 'Du kommst auch noch.' : 'Schau auf den großen Bildschirm.'), ...(s.vote && judging(s)) };
+    return victim.me ? myPenalty(s) : { more: s.proof ? 'foto' : '', page: () => html`${waiting(`${victim.name} ist dran`, s.me.waiting ? 'Du kommst auch noch.' : 'Schau auf den großen Bildschirm.')}${s.proof ? html`<div class="proof-row">${proofButton}</div>` : ''}`, ...(s.vote && judging(s)) };
   },
-  rangliste: (s) => ({
-    page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Platz ${s.me.rank} von ${s.me.of}</h1><p class="panel-title">${s.me.score} Punkte</p>${s.water ? html`<p class="body-copy">Zeit für ein Glas Wasser.</p>` : ''}</div>`,
-  }),
   preise: () => ({ page: () => waiting('Es gibt Preise', 'Schau auf den großen Bildschirm.') }),
   ende: (s) => ({
     page: () => html`<div class="stack center"><span class="big-face">${picture(s.me)}</span><h1 class="section-title">Das war es, ${s.me.name}</h1><p class="body-copy">Dein Platz kommt auf dem großen Bildschirm. Danke fürs Mitspielen!</p>${s.recap ? html`<a class="btn is-big" href="/mit/rueckblick.html#${s.recap}">Rückblick ansehen</a>` : ''}</div>`,
@@ -264,15 +264,33 @@ root.addEventListener('click', (e) => {
   if (btn.dataset.choose) send(btn, () => api.post('/mit/api/strafe', { step, kind: btn.dataset.choose }));
   if (btn.dataset.vote) send(btn, () => api.post('/mit/api/urteil', { step, ok: btn.dataset.vote === 'ja' }));
   if (btn.dataset.pass) send(btn, () => api.post('/mit/api/joker', { step, to: Number(btn.dataset.pass) }));
+  if (btn.matches('[data-shoot]')) btn.nextElementSibling.click();
+  if (btn.dataset.stake) send(btn, () => api.post('/mit/api/wette', { step, stake: Number(btn.dataset.stake) }));
   if (btn.matches('[data-joker]')) { btn.hidden = true; $('[data-targets]', root).hidden = false; }
   if (btn.matches('[data-done]')) send(btn, () => api.post('/mit/api/erledigt', { step }));
 });
 
+root.addEventListener('change', (e) => { if (e.target.matches('[data-proof]')) sendProof(e.target, state.step); });
+
+const bar = $('[data-react]');
+reactionBar(bar);
+/** Die Emojis verschwinden, solange man etwas zu tun hat, damit niemand danebentippt. */
+const isBusy = (s) => (s.phase === 'frage' && !s.question.mine && s.me.answer === null) || (s.phase === 'tippen' && s.duel) || (s.phase === 'wette' && !s.bet.mine && s.bet.stake === null) || (s.phase === 'strafe' && s.victim.me);
+
+/** Was den ganzen Abend oben steht: die laufende Regel und der Trinkpartner. */
+function headlines(s) {
+  houseRule(s.phase === 'ende' ? null : s.house_rule);
+  const mate = $('[data-mate]');
+  mate.hidden = !s.mate || ['partner', 'ende'].includes(s.phase);
+  if (!mate.hidden) render(mate, html`<strong>Trinkpartner:</strong> ${s.mate}`);
+  bar.hidden = !s.reactions || Boolean(s.tasks) || (!s.paused && isBusy(s));
+}
+
 function show(s) {
   const moved = state?.step !== s.step;
   state = s;
-  render($('[data-me]'), html`<strong>${s.me.score} Punkte</strong>`);
-  houseRule(s.phase === 'ende' ? null : s.house_rule);
+  render($('[data-me]'), html`${s.me.team === null ? '' : html`<span class="team-tag option--${s.me.team}">${teamName(s.me.team)}</span> `}<strong>${s.me.score} Punkte</strong>`);
+  headlines(s);
   if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
   const { page, parts, after, more = '' } = s.paused ? pauseView(s) : views[s.phase](s);
   const fresh = paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts);

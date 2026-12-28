@@ -18,11 +18,11 @@ use bauhaus_kit::{limit::{client_ip, Limit}, AppError, AppResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Draft, Game, Penalty, Phase, Player}, new_token, now, Spiele};
+use super::{logik::{Draft, Game, Penalty, Phase, Player, STAKES}, new_token, now, Spiele};
 
 const COOKIE: &str = "quiz_mit";
 // Auf der Party hängen alle im selben WLAN und haben damit dieselbe Adresse: Die Grenzen gelten für 20 Handys zusammen.
-const REQUESTS: Limit = Limit { name: "mit", max: 1200, window: Duration::from_secs(60) };
+const REQUESTS: Limit = Limit { name: "mit", max: 3000, window: Duration::from_secs(60) };
 /// Fotos je Spieler für seine Fragen, verworfene mitgezählt.
 const MAX_PHOTOS: usize = 20;
 const JOINS: Limit = Limit { name: "mit-beitreten", max: 200, window: Duration::from_secs(600) };
@@ -46,9 +46,11 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/joker", post(joker))
         .route("/mit/api/urteil", post(vote))
         .route("/mit/api/erledigt", post(done))
+        .route("/mit/api/wette", post(bet))
+        .route("/mit/api/reaktion", post(react))
         .layer(DefaultBodyLimit::max(4096))
         // Das Handy verkleinert das Foto vor dem Senden.
-        .merge(Router::new().route("/mit/api/bild", post(upload)).route("/mit/api/foto", post(photo)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
+        .merge(Router::new().route("/mit/api/bild", post(upload)).route("/mit/api/foto", post(photo)).route("/mit/api/beweis/{step}", post(prove)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
         .route("/mit/api/rueckblick/{token}", get(super::rueckblick::show))
         .route("/mit/bild/{id}", get(picture))
         .layer(middleware::from_fn_with_state(spiele.clone(), guard))
@@ -185,6 +187,38 @@ async fn upload(State(spiele): State<Spiele>, headers: HeaderMap, body: Bytes) -
         g.by_token_mut(&token).ok_or(AppError::NotFound)?.image = Some(image);
         Ok(())
     })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Beweisfoto von einer Pflicht. Machen darf es jeder.
+async fn prove(State(spiele): State<Spiele>, headers: HeaderMap, Path(step): Path<u32>, body: Bytes) -> AppResult<StatusCode> {
+    let (code, _) = signed_in(&spiele, &headers)?;
+    spiele.read(&code, |g| Some(g.open_proof(step).map(|_| ()))).ok_or(AppError::NotFound)??;
+    let image = store(&spiele, &headers, body).await?;
+    spiele.change(&code, |g| g.prove(step, image))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Bet {
+    step: u32,
+    stake: u32,
+}
+
+async fn bet(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Bet>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.change(&code, |g| g.bet(&token, input.step, input.stake, now()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Emoji {
+    emoji: u8,
+}
+
+async fn react(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<Emoji>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.flash(&code, |g| g.react(&token, input.emoji, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -325,8 +359,17 @@ async fn live(State(spiele): State<Spiele>, headers: HeaderMap) -> Response {
 fn view(g: &Game, p: &Player) -> Value {
     let mut out = json!({
         "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused,
-        "sips": g.sips(), "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len() },
+        "sips": g.sips(), "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len(), "team": p.team },
+        "reactions": g.rules.reactions, "mate": g.mate(p.id).and_then(|id| g.player(id)).map(|m| &m.name),
     });
+    if matches!(g.phase, Phase::Duellende | Phase::Prost | Phase::Rangliste) {
+        out["me"]["sips_now"] = json!(p.sips_now);
+        out["me"]["task_now"] = json!(p.task_now);
+        out["me"]["joined"] = json!(p.joined);
+    }
+    if g.phase == Phase::Teams {
+        out["mates"] = g.players.iter().filter(|o| o.team == p.team && o.id != p.id).map(|o| json!({ "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
+    }
     if g.is_writing() {
         out["estimates"] = json!(g.rules.estimates);
         out["early"] = json!(g.phase == Phase::Lobby);
@@ -344,14 +387,13 @@ fn view(g: &Game, p: &Player) -> Value {
     if g.phase == Phase::Ereignis {
         out["event"] = json!(g.event);
     }
-    if g.phase == Phase::Duellende {
-        out["me"]["sips_now"] = json!(p.sips_now);
-        out["me"]["task_now"] = json!(p.task_now);
-    }
     let Some(q) = g.question() else { return out };
     out["category"] = json!(g.categories[q.category].title);
     let mine = q.author == p.id;
     match g.phase {
+        Phase::Wette => {
+            out["bet"] = json!({ "mine": mine, "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some() });
+        }
         Phase::Frage => {
             out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
@@ -361,12 +403,13 @@ fn view(g: &Game, p: &Player) -> Value {
             out["me"]["right"] = json!(p.right);
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             out["me"]["gained"] = json!(p.gained);
+            if let Some(stake) = p.bet.filter(|s| *s > 0) {
+                out["me"]["bet"] = json!({ "stake": stake, "won": p.bet_won });
+            }
             if g.phase == Phase::Ergebnis {
                 return out;
             }
             if g.phase == Phase::Prost {
-                out["me"]["sips_now"] = json!(p.sips_now);
-                out["me"]["task_now"] = json!(p.task_now);
                 return out;
             }
             out["me"]["waiting"] = json!(g.victims.iter().position(|v| *v == p.id));
@@ -374,6 +417,7 @@ fn view(g: &Game, p: &Player) -> Value {
                 out["victim"] = json!({ "name": v.name, "me": v.id == p.id, "choice": g.choice, "failed": g.failed });
                 let passed_by = g.passed_by.and_then(|id| g.player(id));
                 out["victim"]["passed_by"] = json!(passed_by.map(|p| &p.name));
+                out["proof"] = json!(g.open_proof(g.step).is_ok());
                 if g.is_voting() {
                     out["vote"] = json!({ "mine": g.votes.iter().find(|x| x.0 == p.id).map(|x| x.1), "verdict": g.verdict() });
                 }

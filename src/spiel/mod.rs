@@ -109,7 +109,7 @@ impl Spiele {
             for e in games.values_mut() {
                 let due = e.game.is_due(now);
                 if due {
-                    e.game.close();
+                    e.game.close(now);
                 }
                 if e.game.count_down(now) || due {
                     e.dirty = true;
@@ -173,6 +173,15 @@ impl Spiele {
         e.dirty = true;
         e.changed.send_replace(());
         Ok(out)
+    }
+
+    /// Wie `change`, aber ohne zu speichern: für alles, was ein Neustart vergessen darf.
+    fn flash(&self, code: &str, work: impl FnOnce(&mut Game) -> AppResult<()>) -> AppResult<()> {
+        let mut games = self.lock();
+        let e = games.get_mut(code).ok_or(AppError::NotFound)?;
+        work(&mut e.game)?;
+        e.changed.send_replace(());
+        Ok(())
     }
 
     fn read<T>(&self, code: &str, look: impl FnOnce(&Game) -> Option<T>) -> Option<T> {

@@ -18,6 +18,10 @@ impl Game {
             let who = self.players.iter().filter(|p| value(p) == top).map(|p| p.id).collect();
             Some(Prize { title, who, text: text(top) })
         };
+        let teams = self.team_prizes();
+        if !self.rules.prizes {
+            return teams;
+        }
         [
             best("Mutigste Seele", 1, &|p| p.brave.into(), &|n| format!("{n}-mal Wahrheit oder Pflicht durchgezogen")),
             best("Pechvogel", 2, &|p| p.punished.into(), &|n| format!("{n}-mal ausgelost")),
@@ -26,12 +30,28 @@ impl Game {
             best("Schnellster Finger", -120_000, &|p| p.best_ms.map_or(i64::MIN, |ms| -ms), &|ms| {
                 format!("In {} Sekunden richtig getippt", format!("{:.1}", -ms as f64 / 1000.0).replace('.', ","))
             }),
+            best("Bester Riecher", 1, &|p| p.bet_sum, &|n| format!("{n} Punkte mit Wetten gewonnen")),
             self.meanest(),
             best("Schluckspecht des Abends", 1, &|p| p.sips.into(), &|n| if n == 1 { "1 Schluck".into() } else { format!("{n} Schlucke") }),
         ]
         .into_iter()
         .flatten()
+        .chain(teams)
         .collect()
+    }
+
+    /// Das beste und das schwächste Team, gemessen am Schnitt je Kopf.
+    fn team_prizes(&self) -> Vec<Prize> {
+        let teams = self.teams();
+        let (Some(first), Some(last)) = (teams.first(), teams.last()) else { return Vec::new() };
+        if first.score == last.score {
+            return Vec::new();
+        }
+        let prize = |title, score, text: String| Prize { title, who: self.players.iter().filter(|p| p.team.is_some_and(|t| teams.iter().any(|o| o.id == t && o.score == score))).map(|p| p.id).collect(), text };
+        vec![
+            prize("Trinken noch einmal zusammen", last.score, "Das schwächste Team des Abends".into()),
+            prize("Siegerteam", first.score, format!("Im Schnitt {} Punkte", first.score)),
+        ]
     }
 
     /// Die Frage, bei der der größte Anteil daneben lag.

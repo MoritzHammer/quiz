@@ -154,7 +154,7 @@ fn view(g: &Game, link: &str) -> Value {
         .iter()
         .map(|p| {
             json!({
-                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "online": p.online > 0, "alcohol": p.alcohol,
+                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "team": p.team, "online": p.online > 0, "alcohol": p.alcohol,
                 "ready": p.is_ready(),
             })
         })
@@ -166,6 +166,20 @@ fn view(g: &Game, link: &str) -> Value {
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
     });
+    if g.rules.reactions {
+        out["reactions"] = json!(g.reactions);
+    }
+    if g.phase == Phase::Partner {
+        out["pair"] = json!(g.pair);
+    }
+    if g.phase == Phase::Rangliste && g.rules.teams > 0 {
+        out["teams"] = json!(g.teams());
+        out["team_losers"] = json!(g.team_losers());
+        out["team_sips"] = json!(g.team_sips());
+    }
+    if g.phase == Phase::Diashow {
+        out["slides"] = g.slides().map(|(p, image)| json!({ "name": p.name, "text": p.text, "image": image })).collect();
+    }
     if g.phase == Phase::Preise {
         out["prizes"] = json!(g.prizes());
     }
@@ -184,6 +198,10 @@ fn view(g: &Game, link: &str) -> Value {
     let Some(q) = g.question() else { return out };
     let category = &g.categories[q.category];
     out["category"] = json!({ "title": category.title, "hint": category.hint, "questions": g.questions.iter().filter(|o| o.category == q.category).count() });
+    if g.phase == Phase::Wette {
+        let betting = || g.players.iter().filter(|p| Some(p.id) != author);
+        out["bets"] = json!({ "in": betting().filter(|p| p.bet.is_some()).count(), "of": betting().count(), "estimate": q.number.is_some() });
+    }
     if !matches!(g.phase, Phase::Frage | Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost) {
         return out;
     }

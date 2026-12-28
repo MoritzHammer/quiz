@@ -18,6 +18,11 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert.
 - **Schätzfragen:** Statt vier Antworten ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
 - **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
+- **Trinkpartner:** Je Kategorie werden zwei ausgelost. Trinkt einer, trinkt der andere mit.
+- **Wetten:** Vor der letzten Frage jeder Kategorie, auf Wunsch vor jeder, setzt man Punkte darauf, dass man richtig liegt.
+- **Emojis:** Vom Handy geschickt, steigen sie am Rand des großen Bildschirms auf.
+- **Teams (aus, bis man sie einschaltet):** Zwei bis vier ausgeloste Teams, nach jeder Kategorie trinkt das schwächste.
+- **Beweisfotos (aus, bis man sie einschaltet):** Bei einer Pflicht macht jemand ein Foto, vor den Preisen läuft die Diashow. Im Rückblick zum Teilen sind diese Fotos nicht.
 - **Rückblick:** Nach der Siegerehrung gibt es eine Seite mit Rangliste, Preisen und den besten Fragen, zum Teilen per Link ohne Anmeldung. Löschen geht auf der Startseite.
 - **Ton:** Der große Bildschirm tickt, trommelt und jubelt, abschaltbar im Menü.
 - **Akku leer:** Mit einem anderen Handy den QR-Code scannen und auf den eigenen Namen tippen. Die Punkte bleiben.

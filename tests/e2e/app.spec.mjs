@@ -87,12 +87,15 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await phones[1].reload();
   await expect(phones[1].getByRole('heading', { name: 'Du bist dabei, Ben' })).toBeVisible();
   await check(page, 'Lobby');
+  // Ein Emoji fliegt mit Namen über den großen Bildschirm.
+  await phones[0].getByRole('button', { name: /^Applaus/ }).click();
+  await expect(page.locator('.fly')).toContainText('Anna');
 
   await page.getByRole('button', { name: 'Spiel starten' }).click();
   await expect(phones[0].getByRole('heading', { name: 'Kurz zuhören' })).toBeVisible();
   await expect(page.locator('.rule:visible')).toContainText('Denkt euch was aus');
   await check(page, 'Erklärung');
-  for (const title of ['Tippt am Handy', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Rechnet mit allem']) {
+  for (const title of ['Tippt am Handy', 'Wer falsch liegt', 'Wahrheit, Pflicht oder trinken', 'Die Gruppe urteilt', 'Ein Joker für jeden', 'Trinkpartner und Wetten', 'Rechnet mit allem']) {
     await page.getByRole('button', { name: 'Weiter' }).click();
     await expect(page.locator('.rule:visible')).toHaveCount(1);
     await expect(page.locator('.rule:visible')).toContainText(title);
@@ -110,11 +113,32 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await expect(page.getByText('3 von 3')).toBeVisible();
   await check(page, 'Bildschirm beim Schreiben');
   await page.getByRole('button', { name: 'Spielphase starten' }).click();
+  await expect(page.getByRole('heading', { name: 'Trinkpartner' })).toBeVisible();
+  const pair = (await page.locator('.draw .chip').allInnerTexts()).map((t) => t.trim());
+  await expect(phones[names.indexOf(pair[0])].getByRole('heading', { name: `Du und ${pair[1]}` })).toBeVisible();
+  await check(page, 'Trinkpartner');
+  await page.getByRole('button', { name: 'Prost', exact: true }).click();
   await expect(page.getByText('Kategorie 1 von 1')).toBeVisible();
   await check(page, 'Kategorie');
   await page.keyboard.press('w');
+  /** Hat der Verlierer einen Trinkpartner, ist der jetzt mit dran. */
+  const together = async (loser) => {
+    if (!pair.includes(loser)) return;
+    const mate = phones[names.indexOf(pair.find((n) => n !== loser))];
+    await expect(mate.getByText(`Weil ${loser} dran ist`)).toBeVisible();
+    await page.getByRole('button', { name: 'Weiter' }).click();
+  };
 
   for (let round = 0; round < 3; round++) {
+    if (round === 2) {
+      await expect(page.getByRole('heading', { name: 'Wetten?' })).toBeVisible();
+      await check(page, 'Wette');
+      for (const phone of phones) {
+        await expect(phone.getByRole('heading', { name: /^(Keine Wette für dich|Schaffst du die nächste Frage\?)$/ })).toBeVisible();
+        const skip = phone.getByRole('button', { name: 'Lieber nicht' });
+        if (await skip.count()) { await check(phone, 'Setzen'); await skip.click(); }
+      }
+    }
     await expect(page.getByText(round < 2 ? `Frage ${round + 1} von 3` : 'Letzte Frage, zählt doppelt')).toBeVisible();
     const title = await page.locator('.stage-question').innerText();
     expect(title).toContain(TRICKY);
@@ -167,12 +191,14 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
       await wrong.getByRole('button', { name: 'Weiter' }).click();
       await expect(page.getByText('Nicht geschafft', { exact: true })).toBeVisible();
       await wrong.getByRole('button', { name: 'Erledigt' }).click();
+      await together(loser);
     } else if (round === 1) {
       await page.getByRole('button', { name: 'Pflicht' }).click();
       await expect(page.getByText(/^Pflicht von /)).toBeVisible();
       await wrong.getByRole('button', { name: 'Lieber: Kleine Aufgabe' }).click();
       await expect(page.getByText('Kleine Aufgabe')).toBeVisible();
       await page.getByRole('button', { name: 'Weiter' }).click();
+      await together(loser);
     } else {
       // Joker: Die Strafe trifft jetzt den, der die Frage geschrieben hat.
       await wrong.getByRole('button', { name: /^Joker/ }).click();
@@ -316,7 +342,7 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
   await page.request.delete('/api/spiel');
   await page.request.post('/api/spiel', { data: {} });
   // Surprises 1 heißt: Nach der zweiten Frage kommt sicher etwas, ohne Ereignisse also ein Duell.
-  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, surprises: 1, events: false, prizes: false, losers: 1 } });
+  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, surprises: 1, events: false, prizes: false, losers: 1, partners: false, bets: 0 } });
   await page.goto('/#/');
   const code = await page.locator('.stage-code').innerText();
   const errors = [];
@@ -410,6 +436,82 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
   await phones[1].goto('about:blank');
   await phones[1].goto(link);
   await expect(phones[1].getByRole('heading', { name: 'Kein Rückblick' })).toBeVisible();
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+});
+
+test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL }) => {
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.goto('/#/');
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Einstellungen', exact: true }).click();
+  // Teams und Beweisfotos sind aus, bis man sie einschaltet.
+  await expect(page.getByLabel('Teams', { exact: true })).toHaveValue('0');
+  await expect(page.getByLabel(/^Beweisfotos/)).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 2, surprises: 0, prizes: false, losers: 1, partners: false, bets: 0, vote: false, teams: 2, proofs: true } });
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const phones = [];
+  for (const name of ['Anna', 'Ben', 'Cem']) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+  }
+  const check = async (p, where) => {
+    await p.mouse.move(0, 0);
+    await p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    expect({ [where]: await designProblems(p) }).toEqual({ [where]: [] });
+  };
+  const next = (name = 'Weiter') => page.getByRole('button', { name, exact: true }).click();
+  await expect(page.getByText('3 dabei')).toBeVisible();
+  await next('Spiel starten');
+  const teams = page.getByRole('heading', { name: 'Die Teams' });
+  for (let i = 0; i < 12 && await teams.count() === 0; i++) { await next(); await page.waitForTimeout(200); }
+  await expect(page.locator('.team')).toHaveCount(2);
+  await expect(phones[0].getByRole('heading', { name: /^Team (Rot|Blau)$/ })).toBeVisible();
+  await check(page, 'Teams'); await check(phones[0], 'Mein Team');
+  await next();
+  for (const phone of phones) {
+    await expect(phone.getByLabel('Deine Frage')).toBeVisible();
+    expect((await phone.request.post('/mit/api/frage', { data: { slot: 0, title: 'Wer?', options: ['1', '2', '3', '4'], correct: 0 } })).status()).toBe(204);
+    expect((await phone.request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Tanz einmal um den Tisch' } })).status()).toBe(204);
+  }
+  await next('Spielphase starten');
+  const show = page.getByText('Beweisfotos', { exact: true });
+  let photo = false;
+  let table = false;
+  for (let i = 0; i < 40 && await show.count() === 0; i++) {
+    if (!photo && await page.getByRole('heading', { name: / ist dran$/ }).count()) {
+      await page.getByRole('button', { name: 'Pflicht' }).click();
+      const others = [];
+      for (const phone of phones) if (await phone.locator('[data-proof]').waitFor({ state: 'attached', timeout: 1000 }).then(() => true, () => false)) others.push(phone);
+      expect(others).toHaveLength(2);
+      await check(others[0], 'Beweisfoto');
+      await others[0].locator('[data-proof]').setInputFiles('../../web/icons/icon-192.png');
+      await expect(others[0].getByText('Foto ist da')).toBeVisible();
+      photo = true;
+    }
+    if (!table && await page.locator('.team-table').count()) {
+      await expect(page.getByRole('heading', { name: / trinkt 1 Schluck$|^Kein Team trinkt$/ })).toBeVisible();
+      await check(page, 'Teamstand'); await check(phones[0], 'Rangliste am Handy');
+      table = true;
+    }
+    const before = await page.locator('[data-body]').innerHTML();
+    await page.locator('[data-next]').click();
+    await expect.poll(() => page.locator('[data-body]').innerHTML()).not.toBe(before);
+  }
+  expect({ photo, table }).toEqual({ photo: true, table: true });
+  await expect(page.getByRole('img', { name: /^Beweisfoto von/ })).toHaveJSProperty('naturalWidth', 192);
+  await expect(page.getByText(/: Tanz einmal um den Tisch$/)).toBeVisible();
+  await check(page, 'Diashow');
+  await next();
+  await expect(page.getByText(/^(Siegerteam|Trinken noch einmal zusammen)$/).first()).toBeVisible();
+  await page.request.delete('/api/spiel');
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
 });

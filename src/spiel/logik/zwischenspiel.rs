@@ -130,18 +130,25 @@ impl Game {
         self.phase = Phase::Duellende;
     }
 
-    /// Lässt jemanden sofort trinken, ohne Alkohol gibt es eine kleine Aufgabe.
+    /// Lässt jemanden sofort trinken, und seinen Trinkpartner mit.
     pub(super) fn pour(&mut self, id: u32, sips: u32) {
+        self.fill(id, sips);
+        self.drag_along(id, sips);
+    }
+
+    /// Füllt ein Glas, ohne Alkohol gibt es eine kleine Aufgabe. Doppelt trinkt niemand, es zählt das größere.
+    pub(super) fn fill(&mut self, id: u32, sips: u32) {
         let Some(alcohol) = self.player(id).map(|p| p.alcohol) else { return };
         if sips == 0 {
             return;
         }
-        let task = if alcohol { String::new() } else { self.draw(Penalty::Ersatz, id) };
+        let task = if alcohol || self.player(id).is_some_and(|p| !p.task_now.is_empty()) { None } else { Some( self.draw(Penalty::Ersatz, id)) };
         if let Some(p) = self.player_mut(id) {
-            p.task_now = task;
+            p.joined = false;
+            if let Some(task) = task { p.task_now = task }
             if alcohol {
-                p.sips_now = sips;
-                p.sips += sips;
+                p.sips += sips.saturating_sub(p.sips_now);
+                p.sips_now = p.sips_now.max(sips);
             }
         }
     }

@@ -43,7 +43,7 @@ async fn ein_abend_ueber_die_api() {
     assert_eq!(a.post(&app, "/mit/api/beitreten", json!({ "code": code, "name": "Anna", "alcohol": true })).await, 204);
     assert_eq!(spiele.read(&code, |g| Some(g.players.len())), Some(2));
 
-    let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20, "surprises": 0 });
+    let rules = json!({ "rounds": 1, "per_player": 1, "questions": 0, "losers": 3, "sips": 1, "rest_sips": 1, "seconds": 20, "surprises": 0, "bets": 0 });
     assert_eq!(call(&app, "alice", "PUT", "/api/spiel/regeln", Some(rules)).await.0, 204);
     let next = |step: u32| call(&app, "alice", "POST", "/api/spiel/weiter", Some(json!({ "step": step })));
     assert_eq!(next(0).await.0, 204);

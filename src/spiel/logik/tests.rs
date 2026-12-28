@@ -1,5 +1,7 @@
 use super::*;
 
+mod runde;
+
 fn lobby(players: usize) -> Game {
     let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new() }).collect();
     let mut g = Game::new("ABCD".into(), 1, cats, vec![(Penalty::Wahrheit, "Vorrat W".into()), (Penalty::Pflicht, "Vorrat P".into()), (Penalty::Ersatz, "Kniebeugen".into())]);
@@ -34,7 +36,7 @@ fn write_all(g: &mut Game) {
 /// Spiel mit einer Frage je Person, bei der ersten offenen Frage.
 fn playing(players: usize, rounds: usize) -> Game {
     let mut g = lobby(players);
-    g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, vote: false, surprises: 0, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, vote: false, surprises: 0, partners: false, bets: 0, ..Rules::default() }).unwrap();
     explain(&mut g);
     write_all(&mut g);
     step(&mut g, 0);
@@ -137,7 +139,7 @@ fn schneller_gibt_mehr_punkte_und_falsche_werden_bestraft() {
     say(&mut g, &who[0], true, 3_000);
     assert!(g.answer(&who[0], g.step, 0, 5_000).is_err(), "nur eine Antwort");
     assert!(g.answer(&who[2], g.step, 0, 23_000).is_err(), "zu spät");
-    g.close();
+    g.close(0);
     let score = |g: &Game, t: &str| g.by_token(t).unwrap().score;
     assert_eq!((score(&g, &who[0]), score(&g, &who[1]), score(&g, &who[2]), score(&g, &author_token)), (1000, 750, 0, AUTHOR));
     assert_eq!(g.winner().unwrap().token, who[0]);
@@ -158,7 +160,7 @@ fn schneller_gibt_mehr_punkte_und_falsche_werden_bestraft() {
 #[test]
 fn kneifen_heisst_trinken() {
     let mut g = playing(3, 1);
-    g.close();
+    g.close(0);
     assert_eq!(g.victims.len(), 2);
     assert_eq!(g.players.iter().map(|p| p.score).sum::<u32>(), 0, "weiß es niemand, bekommt auch der Autor nichts");
     to_penalties(&mut g, 0);
@@ -181,7 +183,7 @@ fn kneifen_heisst_trinken() {
 fn strafen_treffen_reihum_und_hoechstens_so_viele_wie_eingestellt() {
     let mut g = playing(10, 1);
     for _ in 0..3 {
-        g.close();
+        g.close(0);
         assert_eq!(g.victims.len(), 3);
         to_question(&mut g);
     }
@@ -201,7 +203,7 @@ fn eigene_strafen_zuerst_dann_der_vorrat() {
 #[test]
 fn ganzes_spiel_mit_zwanzig_leuten_kommt_ans_ende() {
     let mut g = lobby(20);
-    g.set_rules(Rules { per_player: 3, vote: false, surprises: 0, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { per_player: 3, vote: false, surprises: 0, partners: false, bets: 0, ..Rules::default() }).unwrap();
     explain(&mut g);
     write_all(&mut g);
     step(&mut g, 0);
@@ -215,7 +217,7 @@ fn ganzes_spiel_mit_zwanzig_leuten_kommt_ans_ende() {
                 for (i, t) in guessers(&g).iter().enumerate() { say(&mut g, t, i % 3 == 0, now + READING_MS); }
                 for p in &mut g.players { p.online = 1; }
                 assert!(g.is_due(now));
-                g.close();
+                g.close(0);
                 continue;
             }
             Phase::Kategorie => intros += 1,
@@ -248,7 +250,7 @@ fn der_rest_der_falschtipper_trinkt() {
     g.rules.losers = 2;
     let who = guessers(&g);
     say(&mut g, &who[0], true, 4_000);
-    g.close();
+    g.close(0);
     assert_eq!(g.victims.len(), 2);
     let author = g.question().unwrap().author;
     for p in &g.players {
@@ -259,7 +261,7 @@ fn der_rest_der_falschtipper_trinkt() {
     // Ganz ohne Strafen geht es auch, dann trinken alle Falschen.
     let mut g = playing(4, 1);
     g.rules.losers = 0;
-    g.close();
+    g.close(0);
     assert!(g.victims.is_empty());
     assert_eq!(g.players.iter().map(|p| p.sips_now).sum::<u32>(), 3);
     step(&mut g, 0);
@@ -297,7 +299,7 @@ fn pause_haelt_die_zeit_an() {
     g.resume(110_000);
     assert_eq!((g.opens_at, g.ends_at), (103_000, 123_000));
     say(&mut g, &who[1], true, 104_000);
-    g.close();
+    g.close(0);
     assert_eq!(g.by_token(&who[0]).unwrap().gained, g.by_token(&who[1]).unwrap().gained, "gleich schnell, trotz Pause dazwischen");
     g.resume(200_000);
     assert_eq!(g.opens_at, 103_000, "ohne Pause passiert nichts");
@@ -349,7 +351,7 @@ fn ohne_alkohol_gibt_es_kleine_aufgaben() {
     let mut g = playing(6, 1);
     g.rules.losers = 1;
     for p in &mut g.players { p.alcohol = false; }
-    g.close();
+    g.close(0);
     assert_eq!(g.players.iter().filter(|p| p.task_now == "Kniebeugen").count(), 4);
     to_penalties(&mut g, 0);
     assert!(g.choose(g.step, Penalty::Ersatz).is_err());
@@ -365,7 +367,7 @@ fn ohne_alkohol_gibt_es_kleine_aufgaben() {
 fn judged() -> (Game, Vec<String>) {
     let mut g = playing(4, 1);
     g.rules.vote = true;
-    g.close();
+    g.close(0);
     to_penalties(&mut g, 0);
     let others: Vec<String> = g.players.iter().filter(|p| p.id != g.victims[0]).map(|p| p.token.clone()).collect();
     assert!(g.vote(&others[0], g.step, true).is_err(), "erst wählen");
@@ -403,7 +405,7 @@ fn gruppe_urteilt_ueber_die_strafe() {
 #[test]
 fn joker_gibt_die_strafe_einmal_weiter() {
     let mut g = playing(4, 1);
-    g.close();
+    g.close(0);
     to_penalties(&mut g, 0);
     let (me, to) = (g.victim().unwrap().clone(), g.players.iter().find(|p| p.id != g.victims[0]).unwrap().clone());
     assert!(g.pass(&me.token, g.step, me.id).is_err());
@@ -427,7 +429,7 @@ fn letzte_frage_zaehlt_doppelt_und_dann_kommen_die_preise() {
     let who = guessers(&g);
     let at = g.opens_at + 800;
     say(&mut g, &who[0], true, at);
-    g.close();
+    g.close(0);
     assert_eq!(g.by_token(&who[0]).unwrap().gained, 2 * 980);
     let author = g.question().unwrap().author;
     assert_eq!(g.player(author).unwrap().gained, 2 * AUTHOR);
@@ -479,7 +481,7 @@ fn fotos_nur_aus_dem_eigenen_vorrat() {
 /// Fünf Leute, jeder mit einer Schätzfrage, Lösung 100.
 fn estimating() -> (Game, Vec<String>) {
     let mut g = lobby(5);
-    g.set_rules(Rules { rounds: 1, per_player: 1, vote: false, surprises: 0, sips: 3, ..Rules::default() }).unwrap();
+    g.set_rules(Rules { rounds: 1, per_player: 1, vote: false, surprises: 0, partners: false, bets: 0, sips: 3, ..Rules::default() }).unwrap();
     explain(&mut g);
     for i in 1..=5 {
         let d = Draft { title: "Wie viele?".into(), options: vec![], correct: 0, image: None, number: Some(Number { value: 100, unit: " Stück ".into() }) };
@@ -497,7 +499,7 @@ fn schaetzfrage_naechster_gewinnt_weitester_trinkt() {
     assert_eq!(g.ends_at - g.opens_at, 25_000, "mehr Zeit zum Tippen");
     for (t, v) in who.iter().zip([90, 111, -500]) { g.answer(t, g.step, v, 4_000).unwrap(); }
     assert!(g.answer(&who[3], g.step, i64::MIN + 1, 4_000).is_err());
-    g.close();
+    g.close(0);
     let p = |i: usize| g.by_token(&who[i]).unwrap();
     assert_eq!([p(0).gained, p(1).gained, p(2).gained, p(3).gained], [1000, 750, 500, 0]);
     assert_eq!(g.winner().unwrap().token, who[0]);
@@ -508,12 +510,12 @@ fn schaetzfrage_naechster_gewinnt_weitester_trinkt() {
 
     // Niemand schätzt: Alle trinken, niemand bekommt Punkte.
     let (mut g, _) = estimating();
-    g.close();
+    g.close(0);
     assert_eq!((g.players.iter().map(|p| p.score).sum::<u32>(), g.players.iter().filter(|p| p.sips == 3).count()), (0, 4));
     // Alle gleich gut: niemand trinkt.
     let (mut g, who) = estimating();
     for t in &who { g.answer(t, g.step, 101, 4_000).unwrap(); }
-    g.close();
+    g.close(0);
     assert!(g.players.iter().all(|p| p.sips == 0));
 }
 
@@ -531,10 +533,10 @@ fn duell_im_schnelltippen() {
     let mut g = playing(4, 1);
     for p in &mut g.players { p.online = 1; }
     g.rules = Rules { surprises: 1, events: false, ..g.rules };
-    g.close();
+    g.close(0);
     to_question_or(&mut g, Phase::Duell);
     // Die erste Frage hat noch Ruhe, die Überraschung kommt nach der zweiten.
-    if g.phase == Phase::Frage { g.close(); to_question_or(&mut g, Phase::Duell); }
+    if g.phase == Phase::Frage { g.close(0); to_question_or(&mut g, Phase::Duell); }
     assert_eq!(g.phase, Phase::Duell);
     let [a, b] = [0, 1].map(|i| g.player(g.duel[i].id).unwrap().clone());
     step(&mut g, 0);
@@ -546,7 +548,7 @@ fn duell_im_schnelltippen() {
     g.tap(&b.token, g.step, 12, 5_000).unwrap();
     let other = g.players.iter().find(|p| p.id != a.id && p.id != b.id).unwrap().token.clone();
     assert!(g.tap(&other, g.step, 1, 5_000).is_err());
-    g.close();
+    g.close(0);
     assert_eq!((g.phase, g.duel_losers()), (Phase::Duellende, vec![b.id]));
     assert_eq!(g.player(a.id).unwrap().score, a.score + 300);
     assert_eq!(g.player(b.id).unwrap().sips, b.sips + 2);
@@ -564,7 +566,7 @@ fn ereignisse() {
     g.happen(Event::Doppelt, 0);
     step(&mut g, 0);
     assert_eq!((g.phase, g.sips(), g.rest_sips()), (Phase::Frage, 4, 2));
-    g.close();
+    g.close(0);
     to_penalties(&mut g, 0);
     let id = g.victims[0];
     let before = g.player(id).unwrap().score;

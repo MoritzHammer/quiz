@@ -54,4 +54,7 @@ export const chip = (p, extra = '') => html`<span class="chip">${picture(p)}<spa
 
 const SHAPES = [html`<path d="M12 3 22 21H2z"/>`, html`<path d="M3 3h18v18H3z"/>`, html`<circle cx="12" cy="12" r="10"/>`, html`<path d="m12 1 11 11-11 11L1 12z"/>`];
 /** Zeichen der vier Antworten, am Bildschirm und am Handy gleich. */
+/** Die vier Teams heißen wie ihre Farbe, in der Reihenfolge der Flächen `option--0` bis `option--3`. */
+export const teamName = (t) => `Team ${['Rot', 'Blau', 'Gelb', 'Grün'][t]}`;
+
 export const shape = (i) => html`<svg class="shape" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SHAPES[i]}</svg>`;

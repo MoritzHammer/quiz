@@ -2,8 +2,9 @@
 import { $, html } from '/kit/js/dom.js';
 import { chip, picture, shape } from '/mit/avatar.js';
 import { countdown, untilMidnight } from '/mit/live.js';
-import { confetti, finale, table } from './rangliste.js';
+import { confetti, finale } from './rangliste.js';
 import { rulesList, sipsText } from './regeln.js';
+import { groupPhases } from './runde.js';
 import { play } from './ton.js';
 
 const penaltyName = { wahrheit: 'Wahrheit', pflicht: 'Pflicht', trinken: 'Trinken' };
@@ -15,6 +16,7 @@ const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zä
 
 /** Je Phase: page (einmal je Schritt), parts (was sich darin ändert), next (Text des Hauptknopfs), after (nach dem Zeichnen). */
 export const phases = {
+  ...groupPhases,
   lobby: (s) => ({
     page: () => html`<div class="lobby">
         <div class="stack lobby-join"><img class="qr" src="/api/spiel/qr.svg" alt="QR-Code zum Mitspielen" width="400" height="400">
@@ -125,10 +127,6 @@ export const phases = {
     }[s.event];
     return { page: () => middle(html`<h1 class="stage-huge">${title}</h1><p class="stage-dare-text">${text}</p>`), after: () => play('drum'), next: 'Weiter' };
   },
-  rangliste: (s) => ({
-    page: () => html`<h1 class="stage-title">Rangliste</h1>${s.water ? html`<p class="stage-text">Wasserrunde: Alle trinken ein Glas Wasser.</p>` : ''}${table(s.players)}`,
-    next: 'Nächste Kategorie',
-  }),
   preise: (s) => ({
     page: () => html`<div class="prizes">${s.prizes.map((p, i) => html`<div class="stage-middle" data-turn ${i ? html`hidden` : ''}><p class="stage-crumb">${p.title}</p>
       ${p.who.length > 1 ? people(s, p.who) : html`<span class="stage-face">${picture(byId(s, p.who[0]))}</span>`}

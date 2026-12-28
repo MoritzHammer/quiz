@@ -42,6 +42,7 @@ impl Game {
         };
         self.votes.clear();
         self.choice = Some(Choice { kind, text });
+        self.expect_proof();
     }
 
     /// Läuft gerade ein Gruppen-Urteil?
@@ -126,6 +127,9 @@ impl Game {
         let (choice, sips) = (self.choice.take(), self.sips());
         let courage = COURAGE * self.sip_factor();
         let victim = self.victims.first().copied().unwrap_or_default();
+        if choice.as_ref().is_some_and(|c| c.kind == Penalty::Trinken) {
+            self.drag_along(victim, sips);
+        }
         if let (Some(p), Some(choice)) = (self.player_mut(victim), choice) {
             if choice.kind != Penalty::Trinken {
                 p.score += courage;
@@ -151,7 +155,7 @@ impl Game {
     /// Vielleicht eine Überraschung, dann gleich die nächste Frage, am Ende der Kategorie die Rangliste. Nach der allerletzten Frage verrät keine Rangliste den Sieger.
     pub(super) fn go_on(&mut self, now: i64) {
         if self.is_last() {
-            if self.rules.prizes && !self.prizes().is_empty() { self.phase = Phase::Preise } else { self.finish() }
+            if self.slides().next().is_some() { self.phase = Phase::Diashow } else { self.award() }
             return;
         }
         self.doubled = false;
@@ -161,15 +165,19 @@ impl Game {
         }
     }
 
+    pub(super) fn award(&mut self) {
+        if self.prizes().is_empty() { self.finish() } else { self.phase = Phase::Preise }
+    }
+
     pub(super) fn proceed(&mut self, now: i64) {
         self.event = None;
         self.duel.clear();
         self.clear_glasses();
         if self.ends_category() {
-            self.phase = Phase::Rangliste;
+            self.end_category();
         } else {
             self.index += 1;
-            self.open(now);
+            self.begin_question(now);
         }
     }
 }

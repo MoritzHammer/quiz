@@ -1,17 +1,22 @@
 //! Regeln des Spiels, ohne Netz und Datenbank. Zeiten sind Millisekunden seit 1970 und kommen immer von außen.
 //!
-//! Ablauf: Lobby, Erklärung, Schreiben (jeder denkt sich Fragen und Strafen aus), dann je Kategorie ihre Fragen. Nach jeder Frage
+//! Ablauf: Lobby, Erklärung, vielleicht Teams, Schreiben (jeder denkt sich Fragen und Strafen aus), dann je Kategorie ihre Fragen. Nach jeder Frage
 //! kommt das Ergebnis und einer nach dem anderen seine Strafe, nach jeder Kategorie die Rangliste. Nach der letzten Frage
 //! gibt es erst die Preise, dann die Siegerehrung.
 
 mod frage;
+mod gemeinsam;
 mod pause;
 mod preise;
 mod schreiben;
 mod strafe;
+mod wette;
+mod zuschauer;
 mod zwischenspiel;
 
 pub use pause::Pause;
+pub use wette::STAKES;
+pub use zuschauer::{Proof, Reaction};
 pub use zwischenspiel::{Duelist, Event, HouseRule};
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
@@ -36,8 +41,14 @@ pub enum Phase {
     Lobby,
     /// Der große Bildschirm erklärt die Regeln.
     Erklaerung,
+    /// Wer mit wem in einem Team ist, nur wenn mit Teams gespielt wird.
+    Teams,
     Schreiben,
+    /// Zwei Ausgeloste trinken bis zur nächsten Kategorie zusammen.
+    Partner,
     Kategorie,
+    /// Punkte setzen, bevor man die Frage kennt.
+    Wette,
     Frage,
     /// Nur die Lösung. Wen es trifft, kommt danach.
     Ergebnis,
@@ -53,6 +64,8 @@ pub enum Phase {
     /// Etwas Zufälliges für alle.
     Ereignis,
     Rangliste,
+    /// Die Beweisfotos des Abends.
+    Diashow,
     Preise,
     Ende,
 }
@@ -100,17 +113,27 @@ pub struct Rules {
     pub surprises: u32,
     pub duels: bool,
     pub events: bool,
+    /// Je Kategorie zwei Trinkpartner: Trinkt der eine, trinkt der andere mit.
+    pub partners: bool,
+    /// Wetten: 0 nie, 1 einmal je Kategorie, 2 vor jeder Frage.
+    pub bets: u8,
+    /// Emojis vom Handy fliegen über den großen Bildschirm.
+    pub reactions: bool,
+    /// So viele Teams, 0 heißt jeder für sich.
+    pub teams: u8,
+    /// Beweisfotos von Pflichtaufgaben, am Ende eine Diashow.
+    pub proofs: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, surprises: 5, duels: true, events: true }
+        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, surprises: 5, duels: true, events: true, partners: true, bets: 1, reactions: true, teams: 0, proofs: false }
     }
 }
 
 impl Rules {
     fn check(self, categories: usize) -> AppResult<Self> {
-        let ok = (1..=categories).contains(&self.rounds) && (1..=5).contains(&self.per_player) && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds) && self.surprises <= 50;
+        let ok = (1..=categories).contains(&self.rounds) && (1..=5).contains(&self.per_player) && self.questions <= 200 && self.losers <= MAX_PLAYERS && (1..=5).contains(&self.sips) && self.rest_sips <= 5 && (5..=120).contains(&self.seconds) && self.surprises <= 50 && self.bets <= 2 && matches!(self.teams, 0 | 2..=4);
         if ok { Ok(self) } else { Err(AppError::bad("Diese Regeln gehen nicht.")) }
     }
 }
@@ -218,6 +241,17 @@ pub struct Player {
     pub sips_now: u32,
     /// Kleine Aufgabe nach dieser Frage, statt `sips_now`.
     pub task_now: String,
+    /// Trinkt nur, weil der Trinkpartner trinkt.
+    pub joined: bool,
+    /// Wie oft schon als Trinkpartner ausgelost.
+    pub paired: u32,
+    pub team: Option<u8>,
+    /// Punkte zu Beginn der Kategorie.
+    pub before: u32,
+    /// Einsatz auf die laufende Frage, ob er gewonnen hat und die Bilanz des Abends.
+    pub bet: Option<u32>,
+    pub bet_won: bool,
+    pub bet_sum: i64,
     pub joker_used: bool,
     /// Für die Preise: schnellste richtige Antwort, längste Serie, durchgezogene Strafen.
     pub best_ms: Option<i64>,
@@ -226,11 +260,14 @@ pub struct Player {
     /// Offene Verbindungen, gilt nur im laufenden Programm.
     #[serde(skip)]
     pub online: u32,
+    #[serde(skip)]
+    pub reacted_at: i64,
 }
 
 impl Player {
     fn empty_glass(&mut self) {
         self.sips_now = 0;
+        self.joined = false;
         self.task_now.clear();
     }
 
@@ -288,6 +325,16 @@ pub struct Game {
     pub recap: Option<String>,
     #[serde(default)]
     pub recap_saved: bool,
+    /// Die beiden Trinkpartner, leer ohne.
+    #[serde(default)]
+    pub pair: Vec<u32>,
+    #[serde(default)]
+    pub proofs: Vec<Proof>,
+    /// Die letzten Emojis und wie viele es insgesamt waren. Gehen bei einem Neustart verloren, das merkt niemand.
+    #[serde(skip)]
+    pub reactions: Vec<Reaction>,
+    #[serde(skip)]
+    reacted: u32,
     dares: Vec<Dare>,
     next_id: u32,
 }
@@ -325,7 +372,8 @@ impl Game {
         Self {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
-            passed_by: None, paused: None, midnight: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false, dares, next_id: 1,
+            passed_by: None, paused: None, midnight: None, duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
+            pair: Vec::new(), proofs: Vec::new(), reactions: Vec::new(), reacted: 0, dares, next_id: 1,
         }
     }
 
@@ -341,9 +389,9 @@ impl Game {
         self.players.iter_mut().find(|p| p.token == token)
     }
 
-    /// Alle Fotos dieses Spiels: Profilbilder und die zu Fragen.
+    /// Alle Fotos dieses Spiels: Profilbilder, die zu Fragen und Beweisfotos.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref()))
+        self.players.iter().flat_map(|p| p.image.iter().chain(&p.uploads)).chain(self.questions.iter().filter_map(|q| q.image.as_ref())).chain(self.slides().map(|s| s.1))
     }
 
     pub fn victim(&self) -> Option<&Player> {
@@ -421,7 +469,7 @@ impl Game {
         if self.players.len() >= MAX_PLAYERS {
             return Err(AppError::Conflict(format!("Das Spiel ist voll, mehr als {MAX_PLAYERS} gehen nicht.")));
         }
-        self.players.push(Player { id: self.next_id, token, name, alcohol, avatar: avatar % AVATARS, ..Player::default() });
+        self.players.push(Player { id: self.next_id, token, name, alcohol, avatar: avatar % AVATARS, team: self.smallest_team(), ..Player::default() });
         self.next_id += 1;
         // Wer in der Überlegungsphase dazukommt, schreibt noch mit. Danach spielt man nur.
         if self.is_writing() {
@@ -463,6 +511,13 @@ impl Game {
             self.step += 1;
             self.proceed(self.paused.as_ref().map_or(now, |p| p.at));
         }
+        if self.pair.contains(&id) {
+            self.pair.clear();
+            if self.phase == Phase::Partner {
+                self.phase = Phase::Kategorie;
+                self.step += 1;
+            }
+        }
         let current = self.victims.first() == Some(&id);
         self.victims.retain(|v| *v != id);
         self.votes.retain(|v| v.0 != id);
@@ -490,13 +545,18 @@ impl Game {
                 }
                 self.phase = Phase::Erklaerung;
             }
-            Phase::Erklaerung => {
+            Phase::Erklaerung if self.rules.teams > 0 => {
+                self.draw_teams();
+                self.phase = Phase::Teams;
+            }
+            Phase::Erklaerung | Phase::Teams => {
                 (0..self.players.len()).for_each(|i| self.assign(i));
                 self.phase = Phase::Schreiben;
             }
             Phase::Schreiben => self.collect()?,
-            Phase::Kategorie => self.open(now),
-            Phase::Frage | Phase::Tippen => { self.close(); return Ok(()); }
+            Phase::Partner => self.phase = Phase::Kategorie,
+            Phase::Kategorie => self.begin_question(now),
+            Phase::Wette | Phase::Frage | Phase::Tippen => { self.close(now); return Ok(()); }
             Phase::Duell => self.start_duel(now),
             Phase::Duellende | Phase::Ereignis => self.proceed(now),
             Phase::Ergebnis if self.victims.len() > 1 => self.phase = Phase::Auslosung,
@@ -506,8 +566,9 @@ impl Game {
             Phase::Strafe => self.punish(now),
             Phase::Rangliste => {
                 self.index += 1;
-                self.phase = Phase::Kategorie;
+                self.start_category();
             }
+            Phase::Diashow => self.award(),
             Phase::Preise => self.finish(),
             Phase::Ende => return Ok(()),
         }

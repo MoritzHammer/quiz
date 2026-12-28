@@ -42,7 +42,9 @@ pub fn build(g: &Game) -> Value {
 
 pub async fn save(db: &SqlitePool, token: &str, game: &Game, now: i64) -> anyhow::Result<()> {
     let data = build(game);
-    let images: HashSet<&String> = game.images().collect();
+    // Beweisfotos bleiben in der Runde, der Link geht vielleicht an mehr Leute.
+    let private: HashSet<&String> = game.slides().map(|s| s.1).collect();
+    let images: HashSet<&String> = game.images().filter(|i| !private.contains(i)).collect();
     // Gibt es das Konto nicht mehr, wird nichts geschrieben.
     sqlx::query("INSERT OR IGNORE INTO recaps (token, user_id, data, images, players, created_at) SELECT ?1, id, ?2, ?3, ?4, ?5 FROM users WHERE id = ?6")
         .bind(token)

@@ -36,7 +36,7 @@ impl Game {
 
     /// Zeit abgelaufen, oder alle Verbundenen haben geantwortet. Wessen Handy schläft, der hält niemanden auf.
     pub fn is_due(&self, now: i64) -> bool {
-        if self.duel_is_over(now) {
+        if self.duel_is_over(now) || self.bets_are_in(now) {
             return true;
         }
         let Some(q) = self.question().filter(|_| self.phase == Phase::Frage && self.paused.is_none()) else { return false };
@@ -63,8 +63,11 @@ impl Game {
 
     /// Richtig: 500 bis 1000 Punkte je nach Tempo, dazu 100 je weiterer richtiger Antwort in Folge, höchstens 500.
     /// Die letzte Frage zählt doppelt, wenn es so eingestellt ist.
-    pub fn close(&mut self) {
+    pub fn close(&mut self, now: i64) {
         self.step += 1;
+        if self.phase == Phase::Wette {
+            return self.open(now);
+        }
         if self.phase == Phase::Tippen {
             return self.close_duel();
         }
@@ -109,6 +112,8 @@ impl Game {
                 p.punished += 1;
             }
         }
+        let winners: Vec<u32> = self.players.iter().filter(|p| p.right).map(|p| p.id).collect();
+        self.settle(|id| winners.contains(&id));
         for id in rest {
             self.pour(id, self.rest_sips());
         }
@@ -125,6 +130,8 @@ impl Game {
         let (Some(&nearest), Some(&farthest)) = (all.first(), all.last()) else { return };
         let guessed = nearest < i64::MAX;
         let mut far = Vec::new();
+        // Allein am nächsten zu sein, wäre für eine Wette zu viel verlangt: Es reicht die bessere Hälfte.
+        let better_half: Vec<u32> = self.players.iter().filter(|p| p.id != author && off(p) < i64::MAX && all.iter().filter(|o| **o < off(p)).count() * 2 < all.len()).map(|p| p.id).collect();
         for p in &mut self.players {
             let mine = off(p);
             if p.id == author {
@@ -141,6 +148,7 @@ impl Game {
             }
             p.score += p.gained;
         }
+        self.settle(|id| better_half.contains(&id));
         for id in far {
             self.pour(id, self.sips());
         }

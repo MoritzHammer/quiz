@@ -118,7 +118,7 @@ impl Game {
         }
         self.questions = questions;
         self.index = 0;
-        self.phase = Phase::Kategorie;
+        self.start_category();
         Ok(())
     }
 }

@@ -106,3 +106,18 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 }
 
 .recap-link { display: flex; align-items: center; min-height: var(--tap); }
+
+/* Teams, Beweisfotos und Emojis. */
+.teams { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-content: start; gap: var(--space-5); }
+.team { display: flex; flex-direction: column; gap: var(--space-4); }
+.stage .team .option { justify-content: center; }
+.team-people { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
+.team-table { width: 100%; display: flex; flex-direction: column; gap: var(--space-3); }
+.slide { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); margin: 0; text-align: center; }
+.slide .photo { max-height: 62vh; }
+.flight { position: fixed; inset: 0; z-index: var(--z-toast); overflow: hidden; pointer-events: none; }
+.fly { position: absolute; bottom: 0; left: var(--x); display: flex; flex-direction: column; align-items: center; gap: var(--space-1); animation: fly 3.4s linear both; }
+.stage-middle .timer { width: 100%; }
+.fly-sign { font-size: var(--stage-lead); line-height: 1.2; }
+.fly-name { padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--ink); color: var(--paper); font-size: var(--text-sm); font-weight: 700; }
+@keyframes fly { from { opacity: 0; transform: translateY(100%); } 12% { opacity: 1; } 80% { opacity: 1; } to { opacity: 0; transform: translate(var(--drift), -85vh); } }

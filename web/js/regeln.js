@@ -41,6 +41,9 @@ const steps = (rules) => [
     ...(rules.vote ? [['Die Gruppe urteilt', 'Alle stimmen am Handy ab, ob es geschafft ist. Wenn nicht, wird getrunken.']] : []),
     ...(rules.joker ? [['Ein Joker für jeden', 'Einmal am Abend darfst du deine Strafe an jemand anderen weitergeben.']] : []),
   ] : []),
+  ...(rules.teams ? [['Ihr spielt in Teams', 'Gleich wird ausgelost. Nach jeder Kategorie trinkt das Team mit den wenigsten neuen Punkten.']] : []),
+  ...(rules.partners || rules.bets ? [[rules.partners && rules.bets ? 'Trinkpartner und Wetten' : rules.partners ? 'Trinkpartner' : 'Wetten',
+    `${rules.partners ? 'Je Kategorie werden zwei ausgelost: Trinkt einer, trinkt der andere mit. ' : ''}${rules.bets ? `${rules.bets === 1 ? 'Einmal je Kategorie' : 'Vor jeder Frage'} könnt ihr Punkte darauf setzen, dass ihr richtig liegt.` : ''}`]] : []),
   ...(rules.finale || hasSurprises(rules) ? [['Rechnet mit allem', `${hasSurprises(rules) ? 'Zwischendurch gibt es Überraschungen. ' : ''}${rules.finale ? 'Die letzte Frage zählt doppelt.' : ''}`]] : []),
 ];
 

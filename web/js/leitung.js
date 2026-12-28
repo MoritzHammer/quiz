@@ -84,6 +84,9 @@ const switches = [
   ['estimates', 'Schätzfragen erlauben: Wer am weitesten daneben liegt, trinkt'],
   ['duels', 'Überraschung: Duell im Schnelltippen'],
   ['events', 'Überraschung: alle trinken, neue Regel oder doppelte Strafe'],
+  ['partners', 'Trinkpartner: Zwei Ausgeloste trinken bis zur nächsten Kategorie zusammen'],
+  ['reactions', 'Emojis vom Handy fliegen über den großen Bildschirm'],
+  ['proofs', 'Beweisfotos bei Pflicht, am Ende eine Diashow'],
   ['midnight', 'Countdown an Silvester, drei Minuten vor Mitternacht'],
 ];
 
@@ -97,6 +100,8 @@ function openRules(state) {
     ['losers', 'Wahrheit oder Pflicht je Frage', [[0, 'Niemand'], ...[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? '1 Person, die falsch lag' : `${n} Personen, die falsch lagen`]), [20, 'Alle, die falsch lagen']]],
     ['rest_sips', 'Alle anderen, die falsch lagen, trinken', [[0, 'Nichts'], ...sips]],
     ['sips', 'Wer Wahrheit und Pflicht nicht will, trinkt', sips],
+    ['bets', 'Wetten: Punkte auf die nächste Frage setzen', [[0, 'Nie'], [1, 'Einmal je Kategorie'], [2, 'Vor jeder Frage']]],
+    ['teams', 'Teams', [[0, 'Keine, jeder für sich'], ...[2, 3, 4].map((n) => [n, `${n} Teams, das schwächste trinkt nach jeder Kategorie`])]],
     ['surprises', 'Überraschungen zwischendurch', [[0, 'Keine'], [3, 'Oft, etwa alle 3 Fragen'], [5, 'Manchmal, etwa alle 5 Fragen'], [8, 'Selten, etwa alle 8 Fragen']]],
   ];
   const modal = openModal({

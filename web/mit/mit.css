@@ -47,3 +47,15 @@
 .recap-rank { width: 1.8em; }
 .recap .is-first { padding-inline: var(--space-3); background: var(--yellow); color: var(--on-yellow); }
 .recap-item { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-4); border-bottom: 1px solid var(--line); }
+
+.mate-line { padding-block: var(--space-2); background: var(--surface); font-size: var(--text-sm); }
+.stakes { display: grid; gap: var(--space-3); }
+.team-badge { justify-content: center; text-align: center; min-height: 112px; }
+.team-tag { padding: 2px var(--space-2); border-radius: var(--radius-sm); font-weight: 700; }
+.proof-row { margin-top: var(--space-6); }
+/* Die Emojis kleben unten am Rand, mit Platz für den Balken des iPhones. */
+.react-bar { position: fixed; inset: auto 0 0; z-index: var(--z-sticky); border-top: 1px solid var(--line); background: var(--paper); padding-bottom: env(safe-area-inset-bottom); }
+body:has(.react-bar:not([hidden])) .main-shell::after { content: ''; display: block; height: 56px; }
+.react-row { display: grid; grid-template-columns: repeat(6, 1fr); max-width: 560px; }
+.react { min-height: 56px; font-size: var(--title-sm); touch-action: manipulation; }
+.react:active { background: var(--surface); }

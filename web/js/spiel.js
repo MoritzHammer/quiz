@@ -7,6 +7,7 @@ import { live, painter, serverNow, stayAwake } from '/mit/live.js';
 import { openMenu, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
+import { flyer } from '/mit/reaktion.js';
 
 /** Der nächste Jahreswechsel, hier in der Zeitzone des Bildschirms. */
 const newYear = () => new Date(new Date().getFullYear() + 1, 0, 1).getTime();
@@ -39,6 +40,7 @@ function stage({ root, signal }, onGone) {
     <button type="button" class="btn btn--primary stage-next" data-next></button></div></div>`);
   const [body, next] = ['[data-body]', '[data-next]'].map((sel) => $(sel, root));
   const paint = painter(body);
+  const fly = flyer($('.stage', root));
   stayAwake(stop.signal);
   unlock(stop.signal);
 
@@ -49,6 +51,8 @@ function stage({ root, signal }, onGone) {
     // Nach einer Pause hat die Frage neue Zeiten und wird neu gezeichnet.
     if (paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }
     update?.(body);
+    // Während einer Frage soll nichts vom Lesen ablenken.
+    fly(s.reactions ?? [], s.players, s.phase === 'frage');
     next.hidden = !label;
     next.textContent = label ?? '';
     next.disabled = disabled;
