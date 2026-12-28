@@ -127,11 +127,11 @@ struct Code {
     code: String,
 }
 
-/// Wer mitspielt, aber gerade kein Handy verbunden hat. Zum Wiedereinsteigen mit leerem Akku oder anderem Handy.
+/// Alle, die mitspielen. Zum Wiedereinsteigen, etwa an einem anderen Tag, mit leerem Akku oder anderem Handy.
 async fn seats(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Query(input): Query<Code>) -> AppResult<Json<Value>> {
     spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
     let seats = spiele.read(&input.code.trim().to_uppercase(), |g| {
-        Some(g.free_seats().map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image })).collect::<Vec<_>>())
+        Some(g.players.iter().map(|p| json!({ "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "online": p.online > 0 })).collect::<Vec<_>>())
     });
     Ok(Json(json!(seats.unwrap_or_default())))
 }
@@ -140,12 +140,15 @@ async fn seats(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<Sock
 struct ComeBack {
     code: String,
     id: u32,
+    /// Auch dann, wenn noch ein anderes Gerät verbunden ist.
+    #[serde(default)]
+    replace: bool,
 }
 
 async fn come_back(State(spiele): State<Spiele>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(input): Json<ComeBack>) -> AppResult<Response> {
     spiele.kit.limiter.hit(JOINS, Some(client_ip(&spiele.kit.config, peer, &headers)))?;
     let (code, token) = (input.code.trim().to_uppercase(), new_token()?);
-    spiele.change(&code, |g| g.take_seat(input.id, token.clone())).map_err(unknown_code)?;
+    spiele.change(&code, |g| g.take_seat(input.id, token.clone(), input.replace)).map_err(unknown_code)?;
     Ok(with_ticket(&headers, &code, &token))
 }
 

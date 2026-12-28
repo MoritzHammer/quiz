@@ -291,6 +291,9 @@ impl Spiele {
     }
 }
 
+/// So lange darf die Verbindung eines Handys fehlen, bevor es als weg gilt.
+const GRACE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5000 });
+
 struct Online {
     spiele: Spiele,
     code: String,
@@ -299,7 +302,13 @@ struct Online {
 
 impl Drop for Online {
     fn drop(&mut self) {
-        self.spiele.count(&self.code, &self.token, false);
+        // Unterwegs reißt eine Verbindung auch mal kurz ab. Erst wer länger fehlt, gilt als weg, sonst endet eine Frage zu früh.
+        let (spiele, code, token) = (self.spiele.clone(), std::mem::take(&mut self.code), std::mem::take(&mut self.token));
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        runtime.spawn(async move {
+            tokio::time::sleep(GRACE).await;
+            spiele.count(&code, &token, false);
+        });
     }
 }
 

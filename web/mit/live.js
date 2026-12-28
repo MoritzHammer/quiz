@@ -1,18 +1,25 @@
 // Verbindung zum laufenden Spiel und die Teile der Oberfläche, die Bildschirm und Handy gemeinsam haben.
 import { $, render } from '/kit/js/dom.js';
 
+/** So lange darf die Verbindung fehlen, bevor es jemand zu sehen bekommt. */
+const PATIENCE = 6000;
+
 let offset = 0;
 /** Uhr des Servers. Die Uhren der Handys gehen gern ein paar Sekunden falsch. */
 export const serverNow = () => Date.now() + offset;
 
 /**
  * Hört mit, bis signal abbricht. onState(stand) bei jeder Änderung, onGone() wenn das Spiel weg ist,
- * onLost(true|false) wenn die Verbindung fehlt oder wieder da ist.
+ * onLost(true|false) wenn die Verbindung länger fehlt oder wieder da ist. Kurze Abrisse unterwegs, etwa bei Cloudflare,
+ * behebt der Browser in etwa einer Sekunde. Davon muss niemand etwas merken.
  */
 export function live(url, { onState, onGone, onLost, signal }) {
   let source = null;
   let timer = null;
   let hiddenAt = 0;
+  let missing = null;
+  const lost = () => { missing ??= setTimeout(() => onLost(true), PATIENCE); };
+  const back = () => { clearTimeout(missing); missing = null; onLost(false); };
   const open = () => {
     source?.close();
     clearTimeout(timer);
@@ -23,14 +30,15 @@ export function live(url, { onState, onGone, onLost, signal }) {
       const state = JSON.parse(e.data);
       offset = state.now - Date.now();
       delete state.now;
-      onLost(false);
+      back();
       onState(state);
     });
-    mine.addEventListener('weg', () => { mine.close(); onLost(false); onGone(); });
+    mine.addEventListener('weg', () => { mine.close(); back(); onGone(); });
     mine.addEventListener('error', () => {
-      onLost(true);
+      if (source !== mine) return;
+      lost();
       // Nach einem Fehlerstatus, etwa beim Neustart des Servers, versucht es der Browser nicht von selbst wieder.
-      if (mine.readyState === EventSource.CLOSED && source === mine) timer = setTimeout(open, 2000);
+      if (mine.readyState === EventSource.CLOSED) timer = setTimeout(open, 2000);
     });
   };
   // Ein gesperrtes iPhone kappt die Verbindung, ohne es zu melden.
@@ -38,7 +46,7 @@ export function live(url, { onState, onGone, onLost, signal }) {
     if (document.hidden) hiddenAt = Date.now();
     else if (Date.now() - hiddenAt > 3000 && source?.readyState !== EventSource.CLOSED) open();
   }, { signal });
-  signal.addEventListener('abort', () => { clearTimeout(timer); source?.close(); });
+  signal.addEventListener('abort', () => { clearTimeout(timer); clearTimeout(missing); source?.close(); });
   open();
 }
 

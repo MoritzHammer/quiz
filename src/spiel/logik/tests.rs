@@ -338,11 +338,14 @@ fn wiedereinstieg_behaelt_name_und_punkte() {
     let mut g = lobby(3);
     g.players[0].score = 700;
     g.players[0].online = 1;
-    assert_eq!(g.free_seats().count(), 2);
-    assert!(g.take_seat(1, "neu".into()).is_err(), "spielt gerade");
+    assert!(g.take_seat(1, "neu".into(), false).is_err(), "spielt gerade");
     g.release(1, "niemand".into()).unwrap();
     assert!(g.by_token("t1").is_none(), "das alte Handy ist draußen");
-    g.take_seat(1, "neu".into()).unwrap();
+    g.take_seat(1, "zwei".into(), false).unwrap();
+    g.players[0].online = 1;
+    g.take_seat(1, "neu".into(), true).unwrap();
+    assert!(g.by_token("zwei").is_none(), "wer übernimmt, wirft das andere Gerät raus");
+    assert_eq!(g.players[0].online, 0);
     assert_eq!((g.by_token("neu").unwrap().score, g.players.len()), (700, 3));
 }
 

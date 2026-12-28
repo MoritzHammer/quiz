@@ -464,7 +464,7 @@ impl Game {
             return Err(AppError::Conflict("Dieses Spiel ist schon vorbei.".into()));
         }
         if self.players.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
-            return Err(AppError::Conflict("Diesen Namen gibt es schon. Warst du das, steig unten wieder ein. Sonst nimm einen anderen.".into()));
+            return Err(AppError::Conflict("Diesen Namen gibt es schon. Warst du das, tippe oben auf „Ich bin schon dabei“. Sonst nimm einen anderen.".into()));
         }
         if self.players.len() >= MAX_PLAYERS {
             return Err(AppError::Conflict(format!("Das Spiel ist voll, mehr als {MAX_PLAYERS} gehen nicht.")));
@@ -478,18 +478,15 @@ impl Game {
         Ok(())
     }
 
-    /// Wer gerade kein Handy verbunden hat. Diese Plätze kann man mit einem anderen Handy übernehmen.
-    pub fn free_seats(&self) -> impl Iterator<Item = &Player> {
-        self.players.iter().filter(|p| p.online == 0)
-    }
-
-    /// Wiedereinstieg: Der Platz gehört ab jetzt dem neuen Schlüssel, Name und Punkte bleiben.
-    pub fn take_seat(&mut self, id: u32, token: String) -> AppResult<()> {
+    /// Wiedereinstieg: Der Platz gehört ab jetzt dem neuen Schlüssel, Name und Punkte bleiben. Ist noch ein anderes
+    /// Gerät verbunden, fliegt es raus. Das geht nur mit `replace`, also nachdem die Seite davor gewarnt hat.
+    pub fn take_seat(&mut self, id: u32, token: String, replace: bool) -> AppResult<()> {
         let player = self.player_mut(id).ok_or(AppError::NotFound)?;
-        if player.online > 0 {
-            return Err(AppError::Conflict(format!("{} spielt gerade an einem anderen Handy. Der große Bildschirm kann den Platz unter „Verwalten“ freigeben.", player.name)));
+        if player.online > 0 && !replace {
+            return Err(AppError::Conflict(format!("{} ist gerade an einem anderen Gerät verbunden. Tippe noch einmal auf den Namen.", player.name)));
         }
         player.token = token;
+        player.online = 0;
         Ok(())
     }
 

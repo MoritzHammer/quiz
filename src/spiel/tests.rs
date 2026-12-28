@@ -150,12 +150,13 @@ async fn leerer_akku_weiter_mit_einem_anderen_handy() {
     let old = Phone::join(&app, &spiele, &code, "Anna").await;
     let connection = spiele.connect(&code, old.cookie.rsplit('.').next().unwrap());
     let seats = format!("/mit/api/plaetze?code={}", code.to_lowercase());
-    assert_eq!(raw(&app, "", "GET", &seats, None).await.1, json!([]), "wer verbunden ist, wird nicht angeboten");
+    assert_eq!(raw(&app, "", "GET", &seats, None).await.1[0]["online"], json!(true), "wer verbunden ist, wird auch angeboten");
     let back = json!({ "code": code, "id": 1 });
     assert_eq!(raw(&app, "", "POST", "/mit/api/zurueck", Some(back.clone())).await.0, 409);
     assert_eq!(call(&app, "bob", "POST", "/api/spiel/spieler/1/frei", None).await.0, 404);
     assert_eq!(call(&app, "alice", "POST", "/api/spiel/spieler/1/frei", None).await.0, 204);
-    assert_eq!(raw(&app, "", "GET", &seats, None).await.1[0]["name"], json!("Anna"));
+    let seat = raw(&app, "", "GET", &seats, None).await.1[0].clone();
+    assert_eq!((&seat["name"], &seat["online"]), (&json!("Anna"), &json!(false)));
     assert_eq!(raw(&app, "", "POST", "/mit/api/zurueck", Some(back)).await.0, 204);
     drop(connection);
     assert_eq!(raw(&app, &old.cookie, "GET", "/mit/api/ich", None).await.1["code"], Value::Null, "das alte Handy ist draußen");
@@ -163,6 +164,23 @@ async fn leerer_akku_weiter_mit_einem_anderen_handy() {
     // Eine halbe Minute vor Mitternacht hält der Takt das Spiel von selbst an.
     spiele.tick(now()).await.unwrap();
     assert!(spiele.read(&code, |g| g.paused).unwrap().until.is_some());
+}
+
+#[tokio::test]
+async fn kurzer_abriss_zaehlt_nicht_als_weg() {
+    let (_, app, _, spiele) = crate::build(config("abriss")).await.unwrap();
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
+    let code = spiele.code_of(1).unwrap();
+    let phone = Phone::join(&app, &spiele, &code, "Anna").await;
+    let token = phone.cookie.rsplit('.').next().unwrap();
+    let online = || spiele.read(&code, |g| Some(g.players[0].online)).unwrap();
+    drop(spiele.connect(&code, token));
+    let again = spiele.connect(&code, token);
+    tokio::time::sleep(GRACE * 2).await;
+    assert_eq!(online(), 1, "gleich wieder da");
+    drop(again);
+    tokio::time::sleep(GRACE * 2).await;
+    assert_eq!(online(), 0);
 }
 
 #[tokio::test]

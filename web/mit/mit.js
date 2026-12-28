@@ -27,25 +27,22 @@ async function send(btn, work) {
   } finally { if (btn) btn.disabled = false; }
 }
 
-/** Warst du schon dabei? Zeigt alle, deren Handy gerade nicht verbunden ist. */
-async function offerSeats(known) {
+/** Schon dabei? Zeigt alle Namen im Spiel. Ist einer noch an einem anderen Gerät verbunden, übernimmt dieses hier. */
+async function showSeats(code) {
+  const seats = await api.get(`/mit/api/plaetze?code=${encodeURIComponent(code)}`);
   const el = $('[data-seats]', root);
-  const load = async (code) => {
-    const seats = await api.get(`/mit/api/plaetze?code=${encodeURIComponent(code)}`).catch(() => []);
-    if (!el.isConnected) return;
-    render(el, seats.length ? html`<section class="stack stack--tight"><h2 class="panel-title">Schon dabei gewesen?</h2><p class="body-copy">Tippe auf deinen Namen, deine Punkte sind noch da.</p>
-      <div class="seats">${seats.map((p) => html`<button type="button" class="btn" data-seat="${p.id}">${chip(p)}</button>`)}</div></section>` : html``);
-    el.onclick = async (e) => {
-      const btn = e.target.closest('[data-seat]');
-      if (!btn) return;
-      const seat = seats.find((p) => p.id === Number(btn.dataset.seat));
-      if (!await confirmDialog({ title: `Bist du ${seat.name}?`, message: 'Dann spielst du hier mit diesen Punkten weiter.', confirmLabel: 'Ja, weiterspielen' })) return;
-      if (await send(btn, () => api.post('/mit/api/zurueck', { code, id: seat.id }))) play();
-    };
+  if (!el) return;
+  render(el, seats.length ? html`<section class="stack stack--tight"><h2 class="panel-title">Wer bist du?</h2><p class="body-copy">Tippe auf deinen Namen. Deine Fragen und Punkte sind noch da.</p>
+    <div class="seats">${seats.map((p) => html`<button type="button" class="btn" data-seat="${p.id}">${chip(p)}</button>`)}</div></section>`
+    : html`<p class="body-copy">In diesem Spiel ist noch niemand dabei. Stimmt der Code?</p>`);
+  el.onclick = async (e) => {
+    const btn = e.target.closest('[data-seat]');
+    if (!btn) return;
+    const seat = seats.find((p) => p.id === Number(btn.dataset.seat));
+    const message = seat.online ? 'Dieser Name ist gerade an einem anderen Gerät verbunden. Machst du hier weiter, fliegt das andere raus.' : 'Dann spielst du hier mit deinen Fragen und Punkten weiter.';
+    if (!await confirmDialog({ title: `Bist du ${seat.name}?`, message, confirmLabel: 'Ja, weiterspielen' })) return;
+    if (await send(btn, () => api.post('/mit/api/zurueck', { code, id: seat.id, replace: true }))) play();
   };
-  if (known) { await load(known); return; }
-  const input = $('#code', root);
-  input.addEventListener('input', () => { if (input.value.length === 4) load(input.value); });
 }
 
 function joinView() {
@@ -61,6 +58,8 @@ function joinView() {
     <form class="stack">
       <h1 class="section-title">Mitspielen</h1>
       ${code ? '' : html`<div class="field"><label for="code">Code vom Bildschirm</label><input class="input code-input" id="code" required minlength="4" maxlength="4" autocomplete="off" autocapitalize="characters"></div>`}
+      <button type="button" class="btn is-big" data-back>Ich bin schon dabei</button>
+      <div data-seats></div>
       <div class="field"><label for="name">Dein Name</label><input class="input" id="name" required maxlength="16" autocomplete="given-name"></div>
       <fieldset class="field"><legend>Dein Bild</legend>
         <div class="faces">${AVATARS.map((label, i) => html`<button type="button" data-face="${i}" aria-label="${label}" title="${label}" aria-pressed="${i === face}">${avatar(i)}</button>`)}</div>
@@ -72,9 +71,8 @@ function joinView() {
         <p class="hint">Ohne Alkohol bekommst du stattdessen eine kleine Aufgabe.</p>
       </fieldset>
       <button class="btn btn--primary is-big">Mitspielen</button>
-      <div data-seats></div>
     </form>`);
-  offerSeats(code || null);
+  const typed = () => code || $('#code', root).value;
   const drawPhoto = () => render($('[data-photo]', root), html`
     ${photo ? html`<img class="face" src="${photo.url}" alt="Dein Foto">` : ''}<button type="button" class="btn" data-pick>${photo ? 'Anderes Foto' : 'Lieber ein eigenes Foto'}</button>`);
   drawPhoto();
@@ -83,6 +81,10 @@ function joinView() {
     const btn = e.target.closest('button');
     if (btn?.dataset.face) { face = Number(btn.dataset.face); photo = null; pressed('[data-face]', (b) => b === btn); drawPhoto(); }
     if (btn?.dataset.alcohol) { alcohol = btn.dataset.alcohol === '1'; pressed('[data-alcohol]', (b) => b === btn); }
+    if (btn?.matches('[data-back]')) {
+      const input = $('#code', root);
+      if (!input || input.reportValidity()) send(btn, () => showSeats(typed()));
+    }
     if (btn?.matches('[data-pick]')) $('#photo', root).click();
   });
   $('#photo', root).addEventListener('change', async (e) => {
@@ -97,7 +99,7 @@ function joinView() {
   });
   $('form', root).addEventListener('submit', async (e) => {
     e.preventDefault();
-    const joined = await send(e.submitter, () => api.post('/mit/api/beitreten', { code: code || $('#code', root).value, name: $('#name', root).value, avatar: face, alcohol }));
+    const joined = await send(e.submitter, () => api.post('/mit/api/beitreten', { code: typed(), name: $('#name', root).value, avatar: face, alcohol }));
     if (!joined) return;
     forgetDrafts();
     // Klappt nur das Foto nicht, spielt man mit dem Avatar.

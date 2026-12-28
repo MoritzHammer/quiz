@@ -73,15 +73,18 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   await expect(page.getByText('3 dabei')).toBeVisible();
   await expect(page.locator('.people img.face')).toHaveJSProperty('naturalWidth', 360);
   await phones[2].getByRole('heading', { name: 'Du bist dabei, Cem' }).waitFor();
-  // Akku leer: Cem steigt mit einem anderen Handy wieder ein.
-  await phones[2].context().close();
+  // Anderes Gerät, während das alte noch verbunden ist: Cem steigt mit einem anderen Handy wieder ein.
+  const old = phones[2];
   phones[2] = await joinPhone(browser, baseURL, code, 'egal', errors);
   await phones[2].reload();
-  await expect(phones[2].getByRole('heading', { name: 'Schon dabei gewesen?' })).toBeVisible();
+  await phones[2].getByRole('button', { name: 'Ich bin schon dabei' }).click();
+  await expect(phones[2].getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
   await check(phones[2], 'Wiedereinstieg');
   await phones[2].getByRole('button', { name: 'Cem' }).click();
   await phones[2].getByRole('button', { name: 'Ja, weiterspielen' }).click();
   await expect(phones[2].getByRole('heading', { name: 'Du bist dabei, Cem' })).toBeVisible();
+  await expect(old.getByRole('heading', { name: 'Mitspielen' })).toBeVisible();
+  await old.context().close();
   await expect(page.getByText('3 dabei')).toBeVisible();
   // Neu geladen ist man noch derselbe.
   await phones[1].reload();
