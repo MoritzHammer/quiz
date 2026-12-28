@@ -416,7 +416,7 @@ fn view(g: &Game, p: &Player) -> Value {
         out["early"] = json!(g.phase == Phase::Lobby);
         out["tasks"] = p.tasks.iter().map(|t| {
             let c = &g.categories[t.category];
-            json!({ "category": c.title, "hint": c.hint, "question": t.question })
+            json!({ "category": c.title, "hint": c.hint, "question": t.question, "fixed": c.fixed_question(&p.name) })
         }).collect();
         out["penalties"] = json!({ "truth": p.truth, "dare": p.dare });
         out["ready"] = json!(p.is_ready());
@@ -431,19 +431,21 @@ fn view(g: &Game, p: &Player) -> Value {
     let Some(q) = g.question() else { return out };
     out["category"] = json!(g.categories[q.category].title);
     let mine = g.sits_out(p.id);
+    // Ist der Autor inzwischen raus, bleibt sein Name.
+    let author = g.player(q.author).map_or_else(|| json!({ "name": q.author_name, "avatar": 0 }), |a| json!({ "name": a.name, "avatar": a.avatar, "image": a.image }));
     match g.phase {
         Phase::Wette => {
             out["bet"] = json!({ "mine": mine, "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some(), "poll": q.poll });
         }
         Phase::Frage => {
-            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine });
+            out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine, "author": author });
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             if q.poll {
                 out["people"] = g.players.iter().filter(|o| o.id != p.id).map(|o| json!({ "id": o.id, "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
             }
         }
         Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {
-            out["question"] = json!({ "title": q.title, "solution": q.options.get(q.correct), "number": q.number, "poll": q.poll, "elected": q.elected, "mine": mine });
+            out["question"] = json!({ "title": q.title, "solution": q.options.get(q.correct), "number": q.number, "poll": q.poll, "elected": q.elected, "mine": mine, "author": author });
             out["me"]["right"] = json!(p.right);
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             out["me"]["gained"] = json!(p.gained);

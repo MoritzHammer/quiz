@@ -11,6 +11,7 @@ mod kategorien;
 mod pause;
 mod preise;
 mod schreiben;
+mod standardfrage;
 mod strafe;
 mod wette;
 mod zuschauer;
@@ -148,6 +149,9 @@ impl Rules {
 pub struct Category {
     pub title: String,
     pub hint: String,
+    /// Feste Frage, leer für keine. Fehlt sie, stammt das Spiel aus einer älteren Version.
+    #[serde(default)]
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

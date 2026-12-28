@@ -233,7 +233,7 @@ fn view(g: &Game, link: &str) -> Value {
         return out;
     }
     let guessers = || g.players.iter().filter(|p| !g.sits_out(p.id));
-    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit) });
+    out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "unit": q.number.as_ref().map(|n| &n.unit), "author": q.author_name, "author_id": q.author });
     out["answered"] = json!(guessers().filter(|p| p.answer.is_some()).count());
     out["guessers"] = json!(guessers().count());
     if g.phase == Phase::Frage {
@@ -241,8 +241,6 @@ fn view(g: &Game, link: &str) -> Value {
     }
     out["question"]["correct"] = json!(q.correct);
     out["question"]["number"] = json!(q.number.as_ref().map(|n| n.value));
-    out["question"]["author"] = json!(q.author_name);
-    out["question"]["author_id"] = json!(q.author);
     if q.poll {
         let (who, votes) = g.elected();
         out["elected"] = json!({ "who": who, "votes": votes, "points": g.players.iter().find(|p| who.contains(&p.id)).map(|p| p.gained) });

@@ -39,6 +39,7 @@ impl Game {
 
     pub fn write_question(&mut self, token: &str, slot: usize, draft: Draft) -> AppResult<()> {
         let (estimates, polls) = (self.rules.estimates, self.rules.polls);
+        let categories = self.categories.clone();
         let player = self.writing(token)?;
         if draft.image.as_ref().is_some_and(|i| !player.uploads.contains(i)) {
             return Err(AppError::bad("Dieses Foto ist nicht angekommen. Nimm es noch einmal."));
@@ -73,7 +74,9 @@ impl Game {
         if distinct.len() != 4 {
             return Err(AppError::bad("Zwei Antworten sind gleich."));
         }
-        task.question = Some(Draft { title: text(&draft.title, 160, "Die Frage")?, options, correct: draft.correct, image: draft.image, number: None, poll: false });
+        // Manche Kategorien bringen ihre Frage schon mit.
+        let ready = categories[task.category].fixed_question(&player.name).filter(|_| draft.title.trim().is_empty());
+        task.question = Some(Draft { title: text(ready.as_deref().unwrap_or(&draft.title), 160, "Die Frage")?, options, correct: draft.correct, image: draft.image, number: None, poll: false });
         Ok(())
     }
 

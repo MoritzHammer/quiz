@@ -30,6 +30,7 @@
 .answers .option.is-mine:disabled { opacity: 1; outline: 3px solid var(--ink); outline-offset: 2px; }
 
 .write-option { display: grid; grid-template-columns: var(--tap) 1fr; align-items: center; }
+.write-option textarea { height: var(--lines, auto); padding-block: var(--space-2); line-height: 1.5; resize: none; overflow: hidden; }
 .write-option input[type="radio"] { width: 24px; height: 24px; }
 .write-option .radio-box { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); }
 .write-option .radio-box:has(:checked) + .input { border-color: var(--green); border-width: 2px; }

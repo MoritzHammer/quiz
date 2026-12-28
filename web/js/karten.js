@@ -76,13 +76,15 @@ export function openCard({ card = null, onSaved }) {
       <div class="field"><label for="card-kind">Art</label><select class="select" id="card-kind">${Object.entries(KINDS).map(([key, label]) => html`<option value="${key}" ${key === kind ? html`selected` : ''}>${label}</option>`)}</select></div>
       <div class="field"><label for="card-title">Text</label><input class="input" id="card-title" required autocomplete="off" value="${card?.title}"></div>
       <div class="field" data-hint><label for="card-hint">Hinweis oder Beispiel</label><input class="input" id="card-hint" maxlength="160" autocomplete="off" value="${card?.hint}"></div>
+      <div class="field" data-hint><label for="card-question">Feste Frage (freiwillig)</label><input class="input" id="card-question" maxlength="120" autocomplete="off" placeholder="Was davon ist {Name} passiert?" value="${card?.question}">
+        <p class="hint">Dann schreiben alle nur noch vier Antworten. Aus {Name} wird der Name der Person.</p></div>
       <div class="form-actions">${card ? html`<button type="button" class="btn btn--danger" data-delete>Löschen</button>` : ''}<button class="btn btn--primary">Speichern</button></div>
     </form>`,
   });
   const el = (sel) => $(sel, modal.el);
   const sync = () => {
     const category = el('#card-kind').value === 'kategorie';
-    el('[data-hint]').hidden = !category;
+    for (const field of modal.el.querySelectorAll('[data-hint]')) field.hidden = !category;
     el('#card-title').maxLength = category ? 40 : 160;
   };
   el('#card-kind').addEventListener('change', sync);
@@ -103,7 +105,7 @@ export function openCard({ card = null, onSaved }) {
   };
   el('form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const body = { kind: el('#card-kind').value, title: el('#card-title').value, hint: el('#card-hint').value };
+    const body = { kind: el('#card-kind').value, title: el('#card-title').value, hint: el('#card-hint').value, question: el('#card-question').value };
     save(() => (card ? api.put(`/api/karten/${card.id}`, body) : api.post('/api/karten', body)));
   });
   el('[data-delete]')?.addEventListener('click', () => save(async () => {

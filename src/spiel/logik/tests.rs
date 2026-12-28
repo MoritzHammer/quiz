@@ -5,7 +5,7 @@ mod kategorien;
 mod runde;
 
 fn lobby(players: usize) -> Game {
-    let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new() }).collect();
+    let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new(), question: None }).collect();
     let mut g = Game::new("ABCD".into(), 1, cats, vec![(Penalty::Wahrheit, "Vorrat W".into()), (Penalty::Pflicht, "Vorrat P".into()), (Penalty::Ersatz, "Kniebeugen".into())]);
     for i in 1..=players {
         g.join(format!("t{i}"), &format!("Spieler {i}"), true, 0).unwrap();

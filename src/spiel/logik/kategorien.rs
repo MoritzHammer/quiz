@@ -10,11 +10,11 @@ impl Game {
         self.players.iter().flat_map(|p| &p.tasks).filter(|t| t.category == category && t.question.is_some()).count()
     }
 
-    /// Nimmt neue Karten hinten in die Liste auf und übernimmt geänderte Hinweise.
+    /// Nimmt neue Karten hinten in die Liste auf und übernimmt geänderte Hinweise und feste Fragen.
     pub fn add_categories(&mut self, cards: Vec<Category>) {
         for card in cards {
             match self.categories.iter_mut().find(|c| c.title == card.title) {
-                Some(c) => c.hint = card.hint,
+                Some(c) => *c = card,
                 None => self.categories.push(card),
             }
         }

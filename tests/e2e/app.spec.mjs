@@ -16,9 +16,17 @@ async function joinPhone(browser, baseURL, code, name, errors) {
   return phone;
 }
 
+/** Manche Kategorien bringen ihre Frage schon mit. Hier schreiben alle eine eigene. */
+async function ownQuestion(phone) {
+  await phone.locator('#title').waitFor({ state: 'attached' });
+  const own = phone.getByRole('button', { name: 'Eigene Frage schreiben' });
+  if (await own.isVisible()) await own.click();
+}
+
 async function writeAll(phone, name, tasks) {
   for (let i = 0; i < tasks; i++) {
     await expect(phone.getByText(`Schritt ${i + 1} von ${tasks + 1}`)).toBeVisible();
+    await ownQuestion(phone);
     await phone.getByLabel('Deine Frage').fill(`${name} fragt ${i + 1}: ${TRICKY}`);
     for (const [n, text] of ['Richtig', 'Falsch A', 'Falsch B', 'Falsch C'].entries()) await phone.getByLabel(`Antwort ${n + 1}`, { exact: true }).fill(text);
     await phone.getByRole('button', { name: 'Speichern' }).click();
@@ -137,6 +145,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
   }
   await page.getByRole('button', { name: 'Weiter' }).click();
   // Ein Entwurf übersteht das Neuladen.
+  await ownQuestion(phones[0]);
   await phones[0].getByLabel('Deine Frage').fill('Angefangen');
   await phones[0].locator('#question-photo').setInputFiles('../../web/icons/icon-192.png');
   await expect(phones[0].getByRole('img', { name: 'Dein Foto zur Frage' })).toBeVisible();
@@ -205,7 +214,7 @@ test('Ein ganzer Abend: beitreten, schreiben, tippen, Strafen, Siegerehrung', as
     await wrong.getByRole('button', { name: 'Falsch A' }).click();
     // Haben alle getippt, wartet niemand auf den Timer.
     await expect(page.getByText('1 von 2 lag richtig')).toBeVisible();
-    await expect(page.getByText(`Frage von ${names[author]}`)).toBeVisible();
+    await expect(page.locator('.stage-from')).toHaveText(`Frage von${names[author]}`);
     await expect(right.getByRole('heading', { name: 'Richtig' })).toBeVisible();
     await expect(wrong.getByRole('heading', { name: 'Falsch' })).toBeVisible();
     if (!round) { await check(page, 'Auswertung'); await check(right, 'Richtig'); await check(wrong, 'Falsch'); }
@@ -421,6 +430,7 @@ test('Schätzfragen, ein Duell und der Rückblick zum Teilen', async ({ page, br
     await phones[0].waitForTimeout(200);
   }
   for (const [i, phone] of phones.entries()) {
+    await ownQuestion(phone);
     await phone.getByRole('button', { name: 'Zahl', exact: true }).click();
     await phone.getByLabel('Deine Frage').fill(`${names[i]} fragt: Wie weit bin ich gewandert?`);
     await phone.getByLabel('Zahl', { exact: true }).fill('1200');
@@ -518,6 +528,7 @@ test('Abstimmung: Wer die meisten Stimmen hat, trinkt und bekommt Punkte', async
   const next = (name = 'Weiter') => page.getByRole('button', { name, exact: true }).click();
   // Nur Anna schreibt eine Frage. Beim Neuladen bleibt der Entwurf eine Abstimmung.
   const [anna, ben, cem] = phones;
+  await ownQuestion(anna);
   await anna.getByRole('button', { name: 'Abstimmung' }).click();
   await anna.getByLabel('Deine Frage').fill('Wer schläft heute als Erstes ein?');
   await anna.reload();
@@ -621,7 +632,7 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
   await check(page, 'Teams'); await check(phones[0], 'Mein Team');
   await next();
   for (const phone of phones) {
-    await expect(phone.getByLabel('Deine Frage')).toBeVisible();
+    await phone.locator('#title').waitFor({ state: 'attached' });
     expect((await phone.request.post('/mit/api/frage', { data: { slot: 0, title: 'Wer?', options: ['1', '2', '3', '4'], correct: 0 } })).status()).toBe(204);
     expect((await phone.request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Tanz einmal um den Tisch' } })).status()).toBe(204);
   }
@@ -660,4 +671,57 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
   await page.request.delete('/api/spiel');
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
+});
+
+test('Feste Frage: nur Antworten schreiben, am Abend steht der Name dabei', async ({ page, browser, baseURL }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: { categories: ['Bettgeflüster'] } });
+  await page.request.put('/api/spiel/regeln', { data: { per_player: 1, rounds: 1, early: true, surprises: 0, bets: 0, partners: false } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  const phones = [];
+  const long = 'Schläft mit Socken, Mütze und einem Podcast über Steuern';
+  for (const name of ['Anna', 'Ben']) {
+    const phone = await joinPhone(browser, baseURL, code, name, errors);
+    phones.push(phone);
+    await phone.getByRole('button', { name: 'Mitspielen' }).click();
+    await expect(phone.getByText(`Was passiert bei ${name}, wenn das Licht aus ist?`)).toBeVisible();
+    await expect(phone.getByLabel('Deine Frage')).toBeHidden();
+    await expect(phone.getByRole('button', { name: 'Zahl' })).toBeHidden();
+    // Hin und zurück geht, ohne dass etwas im Weg bleibt.
+    await phone.getByRole('button', { name: 'Eigene Frage schreiben' }).click();
+    await expect(phone.getByLabel('Deine Frage')).toBeFocused();
+    await phone.getByRole('button', { name: 'Doch die fertige Frage' }).click();
+    for (const [i, text] of [long, `${long}!`, `${long}?`, `${long}.`].entries()) await phone.getByLabel(`Antwort ${i + 1}`, { exact: true }).fill(text);
+    // Eine lange Antwort ist ganz zu sehen.
+    expect(await phone.getByLabel('Antwort 1', { exact: true }).evaluate((el) => el.scrollHeight <= el.clientHeight && el.clientHeight > 60)).toBe(true);
+    expect(await designProblems(phone)).toEqual([]);
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await phone.getByLabel(/^Wahrheit:/).fill('W');
+    await phone.getByLabel(/^Pflicht:/).fill('P');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await expect(phone.getByRole('heading', { name: 'Alles fertig' })).toBeVisible();
+  }
+  const { game } = await (await page.request.get('/api/spiel')).json();
+  expect(game.players).toBe(2);
+  await page.getByRole('button', { name: 'Spiel starten' }).click();
+  for (let i = 0; i < 12 && !await page.locator('.stage-question').count(); i++) {
+    await page.getByRole('button', { name: /^(Weiter|Spielphase starten|Los geht es)$/ }).click();
+    await page.waitForTimeout(150);
+  }
+  const title = await page.locator('.stage-question').innerText();
+  const author = title.includes('Anna') ? 0 : 1;
+  const name = ['Anna', 'Ben'][author];
+  expect(title).toBe(`Was passiert bei ${name}, wenn das Licht aus ist?`);
+  // Auch lange Antworten sind alle vier ohne Scrollen zu sehen.
+  await expect(page.locator('.stage-options .option').last()).toBeInViewport({ ratio: 1 });
+  // Von wem die Frage kommt, steht von Anfang an da, am Bildschirm und am Handy.
+  await expect(page.locator('.stage-from')).toHaveText(`Frage von${name}`);
+  await expect(phones[1 - author].locator('.from')).toHaveText(`Frage von ${name}`);
+  expect(await designProblems(page)).toEqual([]);
+  expect(await designProblems(phones[1 - author])).toEqual([]);
+  expect(errors).toEqual([]);
+  await page.request.delete('/api/spiel');
 });

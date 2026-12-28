@@ -14,6 +14,9 @@ const people = (s, ids) => html`<div class="people people--${ids.length > 8 ? 'm
 const middle = (content) => html`<div class="stage-middle">${content}</div>`;
 const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zählt doppelt' : s.doubled ? 'Doppelte Strafe' : `${s.category.title}, Frage ${s.index + 1} von ${s.count}`}</p>`;
 
+/** Von wem die Frage kommt. Wer nicht mehr mitspielt, behält den Namen. */
+const from = (s) => html`<div class="stage-from"><span>Frage von</span>${chip(byId(s, s.question.author_id) ?? { name: s.question.author, avatar: 0 })}</div>`;
+
 /** Je Phase: page (einmal je Schritt), parts (was sich darin ändert), next (Text des Hauptknopfs), after (nach dem Zeichnen). */
 export const phases = {
   ...groupPhases,
@@ -47,9 +50,9 @@ export const phases = {
     next: 'Los geht es',
   }),
   frage: (s) => ({
-    page: () => html`${crumb(s)}<div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
+    page: () => html`<div class="stage-top">${crumb(s)}${from(s)}</div><div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="answered"></span></div>
-      ${s.question.poll ? html`<p class="stage-lead" data-options hidden>Wählt am Handy jemanden aus der Runde.</p>` : s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
+      ${s.question.poll ? html`<p class="stage-lead" data-options hidden>Wählt am Handy jemanden aus der Runde.</p>` : s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options ${s.question.options.some((o) => o.length > 28) ? 'is-long' : ''}" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
     parts: { answered: html`${s.answered} von ${s.guessers} ${s.question.poll ? 'haben gewählt' : 'getippt'}` },
     next: 'Auflösen', quiet: true,
     after: (root) => {
@@ -60,14 +63,14 @@ export const phases = {
   ergebnis: (s) => {
     if (s.question.poll) return polled(s);
     if (s.question.estimate) return estimated(s);
-    const { correct, options, title, author } = s.question;
+    const { correct, options, title } = s.question;
     const winner = s.winner && (byId(s, s.winner.id) ?? { name: s.winner.name, avatar: 0 });
     return {
       page: () => middle(html`<p class="stage-text">${title}</p>
         <h1 class="stage-solution option option--${correct}">${shape(correct)}<span>${options[correct]}</span></h1>
         <p class="stage-lead">${s.right ? `${s.right} von ${s.guessers} ${s.right === 1 ? 'lag' : 'lagen'} richtig` : 'Niemand lag richtig'}</p>
         ${winner ? html`<div class="row stage-fastest"><span>Am schnellsten:</span>${chip(winner)}<span>+${s.winner.gained}</span></div>` : ''}
-        <p class="stage-text">Frage von ${author}</p>`),
+        ${from(s)}`),
       after: () => play('solution'),
       next: 'Weiter',
     };
@@ -78,14 +81,14 @@ export const phases = {
     next: `${byId(s, s.victims[0])?.name ?? 'Weiter'} fängt an`,
   }),
   strafe: (s) => {
-    const { choice, alcohol, failed, passed_by: from } = s.victim;
+    const { choice, alcohol, failed, passed_by: joker } = s.victim;
     const drink = choice?.kind === 'trinken';
     const who = html`<div class="stage-who"><span class="stage-face">${picture(byId(s, s.victim.id))}</span><h1 class="stage-title">${s.victim.name}${choice ? '' : ' ist dran'}</h1></div>`;
     return {
       more: choice?.kind,
       page: () => middle(choice ? html`${who}<p class="stage-choice stage-choice--${choice.kind}">${failed ? 'Nicht geschafft' : drink && !alcohol ? 'Kleine Aufgabe' : penaltyName[choice.kind]}</p>
           <p class="stage-dare-text">${drink && alcohol ? `${sipsText(s.sips)}. Prost!` : choice.text}</p><div class="stage-text" data-part="votes"></div>`
-        : html`${who}${from ? html`<p class="stage-text">${from} hat den Joker gezogen</p>` : ''}
+        : html`${who}${joker ? html`<p class="stage-text">${joker} hat den Joker gezogen</p>` : ''}
           <div class="stage-choices"><button type="button" class="option option--1" data-choose="wahrheit">Wahrheit</button><button type="button" class="option option--0" data-choose="pflicht">Pflicht</button><button type="button" class="option option--2" data-choose="trinken">${alcohol ? `${sipsText(s.sips)} trinken` : 'Kleine Aufgabe'}</button></div>`),
       parts: choice ? { votes: votes(s.votes) } : {},
       next: !choice ? 'Überspringen' : 'Weiter', quiet: !choice || (s.votes && s.votes.verdict === null),
@@ -158,7 +161,7 @@ function polled(s) {
       <h1 class="stage-huge">${names.length > 3 ? `${names.length} gleichauf` : names.join(' und ') || 'Niemand hat gewählt'}</h1>
       ${names.length > 3 ? people(s, who) : ''}
       ${names.length ? html`<p class="stage-lead">${most} von ${s.answered} Stimmen${names.length > 1 ? ' je Person' : ''}, +${points} Punkte</p>` : ''}
-      <p class="stage-text">Frage von ${s.question.author}</p>`),
+      ${from(s)}`),
     after: () => play('solution'),
     next: 'Weiter',
   };
@@ -166,13 +169,13 @@ function polled(s) {
 
 /** Schätzfrage: die Zahl und wer am nächsten dran war. */
 function estimated(s) {
-  const { number, unit, title, author } = s.question;
+  const { number, unit, title } = s.question;
   const text = (n) => `${n.toLocaleString('de-DE')} ${unit}`.trim();
   const winner = s.winner && byId(s, s.winner.id);
   return {
     page: () => middle(html`<p class="stage-text">${title}</p><h1 class="stage-huge">${text(number)}</h1>
       ${winner ? html`<p class="stage-lead">Am nächsten dran</p><div class="row stage-fastest">${chip(winner)}<span>mit ${text(s.winner.value)}</span></div>` : html`<p class="stage-lead">Niemand hat geschätzt</p>`}
-      <p class="stage-text">Frage von ${author}</p>`),
+      ${from(s)}`),
     after: () => play('solution'),
     next: 'Weiter',
   };

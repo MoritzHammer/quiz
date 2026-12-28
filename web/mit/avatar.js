@@ -52,6 +52,9 @@ export const picture = (p) => (p.image ? html`<img class="face" src="/mit/bild/$
 
 export const chip = (p, extra = '') => html`<span class="chip">${picture(p)}<span class="chip-name">${p.name}</span>${extra}</span>`;
 
+/** Von wem die Frage kommt, am Handy. */
+export const from = ({ author }) => html`<p class="from"><span>Frage von</span> ${chip(author)}</p>`;
+
 const SHAPES = [html`<path d="M12 3 22 21H2z"/>`, html`<path d="M3 3h18v18H3z"/>`, html`<circle cx="12" cy="12" r="10"/>`, html`<path d="m12 1 11 11-11 11L1 12z"/>`];
 /** Zeichen der vier Antworten, am Bildschirm und am Handy gleich. */
 /** Die vier Teams heißen wie ihre Farbe, in der Reihenfolge der Flächen `option--0` bis `option--3`. */

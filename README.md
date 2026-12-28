@@ -15,6 +15,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Ohne Alkohol:** Beim Beitritt wählbar, statt zu trinken gibt es eine kleine Aufgabe.
 - **Pause und Mitternacht:** Pause geht jederzeit im Menü. Drei Minuten vor dem Jahreswechsel hält das Spiel von selbst an und zählt herunter, eine offene Frage geht vorher zu Ende.
 - **Kurz erklärt:** Beim ersten Öffnen des Links steht am Handy, wie es geht, passend zu den Einstellungen. Danach über das Fragezeichen oben.
+- **Feste Fragen:** Wo die Kategorie schon die Frage ist, schreibt man nur noch vier Antworten. Unter Karten für jede Kategorie einstellbar.
 - **Eigenes Bild:** Ein Gesicht aussuchen oder ein Foto zuschneiden, auch noch nach dem Beitreten.
 - **Fotofragen:** Zu jeder Frage passt ein Foto vom Handy.
 - **Geheimer Link:** Unter „Karten, Kategorien“ einschalten und verschicken. Damit bearbeiten andere deine Kategorien ohne Anmeldung, löschen können sie nichts. Abschalten geht jederzeit.

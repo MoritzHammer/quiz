@@ -4,7 +4,7 @@ import { $, html, render } from '/kit/js/dom.js';
 import { initTheme } from '/kit/js/theme.js';
 import { haptic } from '/kit/js/touch.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
-import { AVATARS, chip, picture, shape, teamName } from './avatar.js';
+import { AVATARS, chip, from as fromAuthor, picture, shape, teamName } from './avatar.js';
 import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
 import { duelView } from './duell.js';
 import { explainOnce, helpButton } from './erklaerung.js';
@@ -175,10 +175,10 @@ const views = {
   kategorie: (s) => ({ page: () => waiting(s.category, 'Neue Kategorie. Schau auf den großen Bildschirm.') }),
   frage: (s) => ({
     page: () => (s.question.mine
-      ? waiting('Deine Frage', 'Die anderen tippen gerade. Lass dir nichts anmerken.')
+      ? waiting('Deine Frage', 'Die anderen tippen gerade und sehen, dass sie von dir kommt.')
       : html`<div class="stack">
           <div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>
-          ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}<h1 class="serif-heading">${s.question.title}</h1>
+          ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}${fromAuthor(s.question)}<h1 class="serif-heading">${s.question.title}</h1>
           <div class="answers" data-part="answers"></div>
         </div>`),
     parts: s.question.mine ? {} : { answers: s.question.poll ? ballot(s) : s.question.estimate ? guess(s) : html`${s.question.options.map((o, i) => html`<button type="button" class="option option--${i} ${s.me.answer === i ? 'is-mine' : ''}" data-answer="${i}" disabled>${shape(i)}<span>${o}</span></button>`)}` },
@@ -195,13 +195,14 @@ const views = {
       const { number, mine: own } = s.question;
       if (number && !own) {
         return html`<div class="stack"><div class="verdict verdict--${s.me.right ? 'right' : 'calm'} stack stack--tight center"><h1 class="section-title">${s.me.right ? 'Am nächsten dran' : s.me.answer === null ? 'Nicht geschätzt' : `${amount(Math.abs(s.me.answer - number.value), number.unit)} daneben`}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}</div>
-          <p class="body-copy">Richtig war: <strong>${amount(number.value, number.unit)}</strong></p></div>`;
+          <p class="body-copy">Richtig war: <strong>${amount(number.value, number.unit)}</strong></p>${fromAuthor(s.question)}</div>`;
       }
       const kind = s.question.mine ? 'calm' : s.me.right ? 'right' : 'wrong';
       const title = { calm: 'Deine Frage', right: 'Richtig', wrong: 'Falsch' }[kind];
       return html`<div class="stack">
         <div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}${s.question.mine && !s.me.gained ? html`<p>Zu leicht oder zu schwer, dafür gibt es keine Punkte.</p>` : ''}</div>
         <p class="body-copy">Richtig war: <strong>${s.question.number ? amount(s.question.number.value, s.question.number.unit) : s.question.solution}</strong></p>
+        ${s.question.mine ? '' : fromAuthor(s.question)}
       </div>`;
     },
   }),

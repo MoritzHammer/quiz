@@ -35,6 +35,8 @@ struct Card {
     kind: String,
     title: String,
     hint: String,
+    /// Nur bei Kategorien: Die Frage steht schon fest, man schreibt nur Antworten. `{Name}` wird zum Namen des Autors.
+    question: String,
     /// Nur bei Kategorien: beim nächsten Spiel dabei.
     chosen: bool,
 }
@@ -49,13 +51,15 @@ pub struct CardInput {
     pub title: String,
     #[serde(default)]
     pub hint: String,
+    #[serde(default)]
+    question: String,
     #[serde(default = "yes")]
     chosen: bool,
 }
 
 impl CardInput {
     pub fn category(title: String, hint: String) -> AppResult<Self> {
-        Self { kind: "kategorie".into(), title, hint, chosen: true }.check()
+        Self { kind: "kategorie".into(), title, hint, question: String::new(), chosen: true }.check()
     }
 
     fn check(self) -> AppResult<Self> {
@@ -73,12 +77,17 @@ impl CardInput {
         if hint.chars().count() > 160 {
             return Err(AppError::bad("Der Hinweis hat höchstens 160 Zeichen."));
         }
-        Ok(Self { kind, title, hint, chosen: self.chosen })
+        let question = if kind == "kategorie" { clean(&self.question) } else { String::new() };
+        // Mit dem Namen passt sie noch in die 160 Zeichen einer Frage.
+        if question.chars().count() > 120 || question.matches("{Name}").count() > 2 {
+            return Err(AppError::bad("Die feste Frage hat höchstens 120 Zeichen und zweimal {Name}."));
+        }
+        Ok(Self { kind, title, hint, question, chosen: self.chosen })
     }
 }
 
 pub async fn insert(db: &mut SqliteConnection, user_id: i64, c: &CardInput) -> AppResult<()> {
-    sqlx::query("INSERT INTO cards (user_id, kind, title, hint, chosen) VALUES (?, ?, ?, ?, ?)").bind(user_id).bind(&c.kind).bind(&c.title).bind(&c.hint).bind(c.chosen).execute(db).await?;
+    sqlx::query("INSERT INTO cards (user_id, kind, title, hint, question, chosen) VALUES (?, ?, ?, ?, ?, ?)").bind(user_id).bind(&c.kind).bind(&c.title).bind(&c.hint).bind(&c.question).bind(c.chosen).execute(db).await?;
     Ok(())
 }
 
@@ -95,7 +104,7 @@ async fn all(kit: &Kit, user: &CurrentUser) -> AppResult<Vec<Card>> {
         }
         tx.commit().await?;
     }
-    Ok(sqlx::query_as("SELECT id, kind, title, hint, chosen FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
+    Ok(sqlx::query_as("SELECT id, kind, title, hint, question, chosen FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
 }
 
 /// Kategorien, welche davon ausgewählt sind, und der Vorrat an Strafen für ein neues Spiel. Ohne eigene kleine Aufgaben gelten die aus dem Startsatz.
@@ -108,7 +117,7 @@ pub async fn for_game(kit: &Kit, user: &CurrentUser) -> AppResult<(Vec<Category>
             "ersatz" => dares.push((Penalty::Ersatz, c.title)),
             _ => {
                 if c.chosen { chosen.push(c.title.clone()); }
-                categories.push(Category { title: c.title, hint: c.hint });
+                categories.push(Category { title: c.title, hint: c.hint, question: Some(c.question) });
             }
         }
     }
@@ -140,8 +149,8 @@ async fn create(State(kit): State<Kit>, user: CurrentUser, Json(input): Json<Car
 
 async fn update(State(kit): State<Kit>, user: CurrentUser, Path(id): Path<i64>, Json(input): Json<CardInput>) -> AppResult<StatusCode> {
     let c = input.check()?;
-    let done = sqlx::query("UPDATE cards SET kind = ?, title = ?, hint = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
-        .bind(c.kind).bind(c.title).bind(c.hint).bind(id).bind(user.id)
+    let done = sqlx::query("UPDATE cards SET kind = ?, title = ?, hint = ?, question = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
+        .bind(c.kind).bind(c.title).bind(c.hint).bind(c.question).bind(id).bind(user.id)
         .execute(&kit.db)
         .await?;
     if done.rows_affected() == 0 { Err(AppError::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
@@ -169,14 +178,14 @@ async fn set_deleted(kit: &Kit, user: &CurrentUser, id: i64, deleted: bool) -> A
 }
 
 async fn export_csv(State(kit): State<Kit>, user: CurrentUser) -> AppResult<Response> {
-    csv_download("karten", &["Art", "Text", "Hinweis"], all(&kit, &user).await?.into_iter().map(|c| vec![c.kind, c.title, c.hint]))
+    csv_download("karten", &["Art", "Text", "Hinweis", "Feste Frage"], all(&kit, &user).await?.into_iter().map(|c| vec![c.kind, c.title, c.hint, c.question]))
 }
 
 async fn export_json(State(kit): State<Kit>, user: CurrentUser) -> AppResult<Response> {
     json_download("karten", &all(&kit, &user).await?)
 }
 
-/// CSV mit den Spalten Art und Text, auf Wunsch Hinweis, wie sie der eigene Export schreibt.
+/// CSV mit den Spalten Art und Text, auf Wunsch Hinweis und Feste Frage, wie sie der eigene Export schreibt.
 #[derive(Clone)]
 pub struct Import;
 
@@ -189,12 +198,12 @@ impl Importer for Import {
 
     fn parse(&self, file: &ImportFile) -> AppResult<Vec<Result<CardInput, String>>> {
         let table = file.csv()?;
-        let (kind, title, hint) = (table.require(&["Art"])?, table.require(&["Text"])?, table.column(&["Hinweis"]));
+        let (kind, title, hint, question) = (table.require(&["Art"])?, table.require(&["Text"])?, table.column(&["Hinweis"]), table.column(&["Feste Frage"]));
         let cell = |row: &bauhaus_kit::transfer::Row, column| row.get(column).unwrap_or_default().to_string();
         Ok(table
             .rows
             .iter()
-            .map(|row| CardInput { kind: cell(row, Some(kind)), title: cell(row, Some(title)), hint: cell(row, hint), chosen: true }.check().map_err(|e| e.to_string()))
+            .map(|row| CardInput { kind: cell(row, Some(kind)), title: cell(row, Some(title)), hint: cell(row, hint), question: cell(row, question), chosen: true }.check().map_err(|e| e.to_string()))
             .collect())
     }
 

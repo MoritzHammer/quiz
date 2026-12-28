@@ -14,6 +14,7 @@ img.face { overflow: hidden; }
 .face-hat { fill: var(--ink); }
 
 .chip { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; font-weight: 700; }
+.from { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; --face: 32px; }
 .chip-name { overflow-wrap: anywhere; }
 
 /* Die vier Antworten: feste Bauhaus-Flächen, Form und Farbe gehören zusammen. */

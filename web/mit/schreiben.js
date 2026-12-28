@@ -78,16 +78,18 @@ function draw(root, s, send) {
       <p class="meta-label">${step}</p>
       <h1 class="section-title">${task.category}</h1>
       ${task.hint ? html`<p class="body-copy">${task.hint}</p>` : ''}
-      <div class="field"><label for="title">Deine Frage</label><textarea class="textarea" id="title" required maxlength="160">${q.title}</textarea></div>
+      ${task.fixed ? html`<div class="stack stack--tight" data-fixed><p class="serif-heading">${task.fixed}</p><button type="button" class="btn" data-own>Eigene Frage schreiben</button></div>` : ''}
+      <div class="field" data-title><label for="title">Deine Frage</label><textarea class="textarea" id="title" required maxlength="160">${q.title === task.fixed ? '' : q.title}</textarea>
+        ${task.fixed ? html`<button type="button" class="btn" data-ready>Doch die fertige Frage</button>` : ''}</div>
       <input type="file" accept="image/*" id="question-photo" hidden>
       <div class="stack stack--tight" data-photo></div>
-      ${kinds.length > 1 ? html`<div class="seg-group is-wide" role="group" aria-label="Art der Frage">${kinds.map(([key, label]) => html`<button type="button" data-kind="${key}">${label}</button>`)}</div>` : ''}
+      ${kinds.length > 1 ? html`<div class="seg-group is-wide" data-kinds role="group" aria-label="Art der Frage">${kinds.map(([key, label]) => html`<button type="button" data-kind="${key}">${label}</button>`)}</div>` : ''}
       <p class="body-copy" data-when="wahl">${whoDrinks(s.rules)}</p>
       <p class="body-copy" data-when="zahl">Alle schätzen. Wer am weitesten daneben liegt, trinkt ${sips(s.rules.sips)}. Wer am nächsten dran ist, bekommt die meisten Punkte. Du setzt aus.</p>
       <fieldset class="field" data-when="wahl"><legend>Vier Antworten, markiere die richtige</legend>
         <div class="stack stack--tight">${(q.options.length ? q.options : ['', '', '', '']).map((o, i) => html`<div class="write-option">
           <label class="radio-box"><input type="radio" name="correct" value="${i}" ${q.correct === i ? html`checked` : ''} aria-label="Antwort ${i + 1} ist richtig"></label>
-          <input class="input" data-option aria-label="Antwort ${i + 1}" placeholder="Antwort ${i + 1}" required maxlength="60" autocomplete="off" value="${o}"></div>`)}</div>
+          <textarea class="input" rows="1" data-option aria-label="Antwort ${i + 1}" placeholder="Antwort ${i + 1}" required maxlength="60" autocomplete="off">${o}</textarea></div>`)}</div>
       </fieldset>
       <fieldset class="field" data-when="zahl"><legend>Die richtige Zahl</legend>
         <div class="number-row"><input class="input" id="number" type="number" step="1" required autocomplete="off" aria-label="Zahl" placeholder="42" value="${q.number?.value}"><input class="input" id="unit" maxlength="20" autocomplete="off" aria-label="Einheit, zum Beispiel Kilometer" placeholder="Einheit, z. B. Kilometer" value="${q.number?.unit}"></div>
@@ -104,22 +106,49 @@ function draw(root, s, send) {
   const key = slot(s, open);
   let image = open === PENALTIES ? null : (saved ?? s.tasks[open].question)?.image ?? null;
   const before = saved ?? s.tasks[open]?.question;
+  // Mit einer festen Frage braucht es nur Antworten, außer man will selbst eine schreiben.
+  const fixed = s.tasks[open]?.fixed;
+  let own = !fixed || Boolean(before?.poll || before?.number || (before?.title && before.title !== fixed));
   let kind = before?.poll ? 'stimmen' : before?.number ? 'zahl' : 'wahl';
   const read = () => (mine === PENALTIES
     ? { truth: $('#truth', form).value, dare: $('#dare', form).value }
-    : { title: $('#title', form).value, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null, poll: kind === 'stimmen' });
+    : { title: own ? $('#title', form).value : fixed, options: [...form.querySelectorAll('[data-option]')].map((i) => i.value), correct: Number($('[name="correct"]:checked', form).value), image, number: kind === 'zahl' ? { value: Math.round(Number($('#number', form).value)), unit: $('#unit', form).value } : null, poll: kind === 'stimmen' });
   const remember = () => keep({ ...drafts(), [key]: read() });
   form.addEventListener('input', remember);
+  // Lange Antworten brechen um, das Feld wächst mit. Eine neue Zeile gibt es nicht.
+  const answers = [...form.querySelectorAll('[data-option]')];
+  const grow = () => {
+    for (const el of answers) el.style.setProperty('--lines', 'auto');
+    for (const el of answers) if (el.scrollHeight) el.style.setProperty('--lines', `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`);
+  };
+  for (const [i, el] of answers.entries()) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); answers[i + 1]?.focus(); } });
+  form.addEventListener('input', (e) => { if (e.target.matches('[data-option]')) grow(); });
   // Ausgeblendete Felder sind gesperrt, sonst hielten sie das Speichern auf.
   const syncKind = () => {
     for (const el of form.querySelectorAll('[data-when]')) { el.hidden = el.dataset.when !== kind; el.disabled = el.hidden; }
-    if (mine !== PENALTIES) $('#title', form).placeholder = kind === 'stimmen' ? 'Wer von uns würde am ehesten …?' : '';
+    if (mine !== PENALTIES) {
+      const title = $('#title', form);
+      title.placeholder = kind === 'stimmen' ? 'Wer von uns würde am ehesten …?' : '';
+      title.disabled = !own;
+      $('[data-title]', form).hidden = !own;
+      for (const el of form.querySelectorAll('[data-fixed]')) el.hidden = own;
+      // Eine feste Frage hat immer vier Antworten.
+      for (const el of form.querySelectorAll('[data-kinds]')) el.hidden = !own;
+      grow();
+    }
     for (const b of form.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   };
   syncKind();
   form.addEventListener('click', (e) => {
     const next = e.target.closest('[data-kind]')?.dataset.kind;
     if (next) { kind = next; syncKind(); remember(); }
+    if (e.target.closest('[data-own], [data-ready]')) {
+      own = !own;
+      kind = 'wahl';
+      syncKind();
+      remember();
+      if (own) $('#title', form).focus();
+    }
   });
   if (mine !== PENALTIES) photoField(form, () => image, (id) => { image = id; remember(); }, send);
   $('[data-back]', form).addEventListener('click', () => { open = null; draw(root, s, send); });
