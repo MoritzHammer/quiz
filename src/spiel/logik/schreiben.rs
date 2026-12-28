@@ -65,7 +65,7 @@ impl Game {
             task.question = Some(Draft { title, image: draft.image, number: Some(Number { value: n.value, unit }), ..Draft::default() });
             return Ok(());
         }
-        let options = draft.options.iter().map(|o| text(o, 60, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
+        let options = draft.options.iter().map(|o| text(o, 120, "Jede Antwort")).collect::<AppResult<Vec<_>>>()?;
         let n = options.len();
         let mut right: Vec<usize> = draft.also.iter().copied().chain([draft.correct]).collect();
         right.sort();

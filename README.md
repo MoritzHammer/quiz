@@ -23,7 +23,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Eigenes Bild:** Ein Gesicht aussuchen oder ein Foto zuschneiden, auch noch nach dem Beitreten.
 - **Fotofragen:** Zu jeder Frage passt ein Foto vom Handy.
 - **Geheimer Link:** Unter „Karten, Kategorien“ einschalten und verschicken. Damit bearbeiten andere deine Kategorien ohne Anmeldung, löschen können sie nichts. Abschalten geht jederzeit.
-- **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert.
+- **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert. Auf dem Bildschirm und am Handy steht mit Namen, wer schon fertig ist.
 - **Schätzfragen:** Statt Antworten zur Auswahl ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
 - **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
 - **Abstimmungen:** „Wer von uns würde am ehesten …?“ Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert 500 Punkte.

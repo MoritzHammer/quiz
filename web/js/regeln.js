@@ -33,7 +33,7 @@ function penalty(rules) {
 const hasSurprises = (rules) => rules.surprises > 0 && (rules.duels || rules.events);
 
 const steps = (rules) => [
-  ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`} dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen.`],
+  ['Denkt euch was aus', `Jeder schreibt ${rules.per_player === 1 ? 'eine Frage' : `${rules.per_player} Fragen`}, dazu eine Wahrheit und eine Pflicht. Die Kategorien sind nur grobe Themen.`],
   ['Tippt am Handy', `Ihr habt ${rules.seconds} Sekunden. Wer schnell richtig liegt, bekommt mehr Punkte. Bei der eigenen Frage setzt man aus.${rules.estimates ? ' Bei Schätzfragen zählt, wer am nächsten dran ist.' : ''}`],
   ...(rules.polls ? [['Manchmal wird abgestimmt', `Wer von uns würde eher …? Die Person mit den meisten Stimmen bekommt 500 Punkte und ${rules.sips === 1 ? 'einen Schluck' : `${rules.sips} Schlucke`}.`]] : []),
   ...(rules.headlines ? [['Zwischendurch eine Schlagzeile', 'Jeder hat ein Foto zu einer Überschrift. Ihr gebt Daumen hoch oder runter: 500 Punkte dazu oder weg. Bei runter und bei Gleichstand wird getrunken.']] : []),

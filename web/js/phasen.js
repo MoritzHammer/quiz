@@ -1,6 +1,7 @@
 // Was der große Bildschirm in jeder Phase zeigt. Immer nur eine Sache, groß genug fürs andere Ende des Zimmers.
 import { $, html } from '/kit/js/dom.js';
 import { chip, picture, shape } from '/mit/avatar.js';
+import { writers } from '/mit/fertig.js';
 import { countdown, untilMidnight } from '/mit/live.js';
 import { confetti, finale } from './rangliste.js';
 import { rulesList, sipsText } from './regeln.js';
@@ -18,6 +19,9 @@ const crumb = (s) => html`<p class="stage-crumb">${s.double ? 'Letzte Frage, zä
 /** Von wem die Frage kommt. Wer nicht mehr mitspielt, behält den Namen. */
 const from = (s) => html`<div class="stage-from"><span>Frage von</span>${chip(byId(s, s.question.author_id) ?? { name: s.question.author, avatar: 0 })}</div>`;
 
+/** Je länger die längste Antwort, desto kleiner stehen alle. */
+const size = (texts) => { const n = Math.max(0, ...texts.map((t) => t.length)); return n > 60 ? 'is-long is-longer' : n > 28 ? 'is-long' : ''; };
+
 /** Je Phase: page (einmal je Schritt), parts (was sich darin ändert), next (Text des Hauptknopfs), after (nach dem Zeichnen). */
 export const phases = {
   ...groupPhases,
@@ -31,7 +35,7 @@ export const phases = {
     parts: {
       name: html`${s.name}`,
       hint: /\/\/(localhost|127\.)/.test(s.link) ? html`<div class="alert-box"><strong>Handys erreichen diese Adresse nicht</strong><span>Starte das Spiel mit PUBLIC_URL, siehe SETUP.md.</span></div>` : html``,
-      players: s.players.length ? html`<p class="stage-text"><strong>${s.players.length} dabei${s.rules.early ? `, ${s.players.filter((p) => p.ready).length} mit dem Schreiben fertig` : ''}</strong></p>${people(s, s.players.map((p) => p.id))}` : html`<p class="stage-text">Noch ist niemand da.</p>`,
+      players: s.players.length ? html`<p class="stage-text"><strong>${s.players.length} dabei${s.rules.early ? `, ${s.players.filter((p) => p.ready).length} mit dem Schreiben fertig` : ''}</strong></p>${s.rules.early ? writers(s.players) : people(s, s.players.map((p) => p.id))}` : html`<p class="stage-text">Noch ist niemand da.</p>`,
     },
     next: 'Spiel starten', disabled: s.players.length < 2,
   }),
@@ -43,7 +47,7 @@ export const phases = {
     const open = s.players.filter((p) => !p.ready);
     return {
       page: () => middle(html`<h1 class="stage-title">Denkt euch was aus</h1><div class="stack" data-part="players"></div>`),
-      parts: { players: html`<p class="stage-huge">${s.players.length - open.length} von ${s.players.length}</p><p class="stage-text">sind fertig${open.length && open.length <= 5 ? `, es fehlen noch ${open.map((p) => p.name).join(', ')}` : ''}</p>` },
+      parts: { players: html`<p class="${s.players.length > 8 ? 'stage-lead' : 'stage-title'}">${s.players.length - open.length} von ${s.players.length} sind fertig</p>${writers(s.players)}` },
       next: 'Spielphase starten',
       ask: open.length ? { title: 'Schon starten?', message: `Noch nicht fertig: ${open.map((p) => p.name).join(', ')}. Was gespeichert ist, kommt vor, der Rest fehlt.`, confirmLabel: 'Trotzdem starten' } : null,
     };
@@ -55,7 +59,7 @@ export const phases = {
   frage: (s) => ({
     page: () => html`<div class="stage-top">${crumb(s)}${from(s)}</div><div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="answered"></span></div>
-      ${s.question.poll ? html`<p class="stage-lead" data-options hidden>Wählt am Handy jemanden aus der Runde.</p>` : s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options ${s.question.options.some((o) => o.length > 28) ? 'is-long' : ''}" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
+      ${s.question.poll ? html`<p class="stage-lead" data-options hidden>Wählt am Handy jemanden aus der Runde.</p>` : s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options ${size(s.question.options)}" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
     parts: { answered: html`${s.answered} von ${s.guessers} ${s.question.poll ? 'haben gewählt' : 'getippt'}` },
     next: 'Auflösen', quiet: true,
     after: (root) => {
@@ -70,7 +74,7 @@ export const phases = {
     const winner = s.winner && (byId(s, s.winner.id) ?? { name: s.winner.name, avatar: 0 });
     return {
       page: () => middle(html`<p class="stage-text">${title}</p>
-        <h1 class="stage-solutions ${corrects.length > 1 ? 'is-several' : ''}">${corrects.map((i) => html`<span class="stage-solution option option--${i}">${shape(i)}<span>${options[i]}</span></span>`)}</h1>
+        <h1 class="stage-solutions ${corrects.length > 1 ? 'is-several' : ''} ${size(corrects.map((i) => options[i]))}">${corrects.map((i) => html`<span class="stage-solution option option--${i}">${shape(i)}<span>${options[i]}</span></span>`)}</h1>
         <p class="stage-lead">${s.right ? `${s.right} von ${s.guessers} ${s.right === 1 ? 'lag' : 'lagen'} richtig` : 'Niemand lag richtig'}</p>
         ${winner ? html`<div class="row stage-fastest"><span>Am schnellsten:</span>${chip(winner)}<span>+${s.winner.gained}</span></div>` : ''}
         ${from(s)}`),

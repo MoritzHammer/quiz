@@ -5,6 +5,7 @@
 /* Der große Bildschirm wird aus vier Metern gelesen. Dafür reichen die Größen des Kits nicht, siehe AGENTS.md. */
 :root {
   --stage-lead: clamp(1.375rem, 3vw, 3.5rem);
+  --stage-small: clamp(1.0625rem, 1.8vw, 2.125rem);
   --stage-text: clamp(1.125rem, 2.1vw, 2.5rem);
   --stage-headline: clamp(1.75rem, 4vw, 5rem);
   --stage-title: clamp(2.125rem, 5.6vw, 7rem);
@@ -22,7 +23,7 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 }
 .stage-next { min-height: 56px; padding: 0 var(--space-6); font-size: var(--text-lg); }
 .stage-next:not(.btn--primary) { background: var(--surface); }
-.stage-text, .stage .chip, .stage-crumb { font-size: var(--stage-text); }
+.stage-text, .stage .chip, .stage-crumb, .stage .writers-title { font-size: var(--stage-text); }
 .stage-crumb { font-weight: 700; color: var(--muted); }
 .stage-crumb:empty { display: none; }
 .stage-name { flex: 1; min-width: 0; font-weight: 700; color: var(--muted); overflow-wrap: anywhere; }
@@ -109,6 +110,11 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 
 /* Lange Antworten kleiner, damit alle vier ohne Scrollen zu sehen sind. */
 .stage-options.is-long .option { min-height: 0; padding-block: var(--space-3); font-size: var(--stage-text); line-height: 1.25; }
+.stage-options.is-longer { gap: var(--space-3); }
+.stage-options.is-longer .option { font-size: var(--stage-small); }
+.stage:has(.stage-options.is-longer) .stage-question { font-size: var(--stage-lead); }
+.stage-solutions.is-long .stage-solution { font-size: var(--stage-headline); text-align: left; }
+.stage-solutions.is-longer .stage-solution { padding: var(--space-4) var(--space-5); font-size: var(--stage-lead); }
 @media (max-width: 640px) {
   .stage-options, .stage-choices { grid-template-columns: minmax(0, 1fr); }
   .stage-next { width: 100%; }
