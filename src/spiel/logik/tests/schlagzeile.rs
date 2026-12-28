@@ -123,7 +123,8 @@ fn daumen_entscheiden_ueber_punkte_und_trinken() {
     let mut g = with_photos();
     let id = to_photo(&mut g);
     let p = g.player_mut(id).unwrap();
-    (p.score, p.alcohol) = (700, false);
+    // Vielleicht hat die Person bei der Frage davor schon getrunken.
+    (p.score, p.alcohol, p.sips) = (700, false, 0);
     let who = others(&g);
     g.vote(&who[0], g.step, true).unwrap();
     g.vote(&who[1], g.step, false).unwrap();
