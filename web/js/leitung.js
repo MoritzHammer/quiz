@@ -4,6 +4,7 @@ import { $, html, render } from '/kit/js/dom.js';
 import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
 import { chip } from '/mit/avatar.js';
 import { quizName } from '/mit/name.js';
+import { openArchive } from './archiv.js';
 import { duration, played, rulesList, sipsText } from './regeln.js';
 import { isLoud, setLoud } from './ton.js';
 
@@ -25,6 +26,7 @@ export function openMenu(state) {
     state.players.length && ['admin', 'Admin-Handy festlegen'],
     !state.paused && state.rules.midnight && ['trial', 'Countdown an Silvester ausprobieren'],
     ['cards', 'Karten bearbeiten'],
+    ['archive', 'Sichern und zurückholen'],
   ].filter(Boolean);
   const modal = openModal({
     title: 'Menü', size: 'small',
@@ -43,9 +45,10 @@ export function openMenu(state) {
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
     admin: () => openAdmin(state),
+    archive: () => openArchive(state),
     cards: () => { location.hash = '#/karten'; },
     end: async () => {
-      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del('/api/spiel'));
+      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Das Quiz kommt mit Spielstand, Fragen und Fotos ins Archiv. Von der Startseite aus kannst du es wieder zurückholen.', confirmLabel: 'Spiel beenden', danger: true }) && await attempt(() => api.del('/api/spiel'))) toast('Beendet. Das Quiz liegt im Archiv.');
     },
   };
   modal.el.addEventListener('click', (e) => {

@@ -351,7 +351,20 @@ function play() {
   paint = painter(root);
   state = null;
   stayAwake(stop.signal);
-  live('/mit/api/live', { signal: stop.signal, onState: show, onLost: lost, onGone: () => { state = null; joinView(); } });
+  live('/mit/api/live', { signal: stop.signal, onState: show, onLost: lost, onGone: () => { state = null; joinView(); comeBack(); } });
+}
+
+/** Holt die Spielleitung das Quiz aus dem Archiv zurück, geht es hier von selbst weiter. Nicht mehr, sobald jemand etwas eintippt. */
+function comeBack() {
+  const form = $('form', root);
+  const until = Date.now() + 30 * 60 * 1000;
+  const timer = setInterval(async () => {
+    const idle = () => form.isConnected && !$('#name', form).value && !$('[data-seat]', form);
+    if (!idle() || Date.now() > until) { clearInterval(timer); return; }
+    if (document.hidden) return;
+    const { code } = await api.get('/mit/api/ich').catch(() => ({}));
+    if (code && idle()) { clearInterval(timer); start(); }
+  }, 5000);
 }
 
 async function start() {

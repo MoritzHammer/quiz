@@ -301,3 +301,97 @@ async fn unlesbarer_spielstand_haelt_den_start_an() {
     let (left,): (i64,) = sqlx::query_as("SELECT count(*) FROM games").fetch_one(&kit.db).await.unwrap();
     assert_eq!(left, 1);
 }
+
+#[tokio::test]
+async fn beendetes_quiz_kommt_vollstaendig_zurueck() {
+    let config = config("archiv");
+    let (kit, app, _, _) = crate::build(config.clone()).await.unwrap();
+    call(&app, "alice", "GET", "/api/me", None).await;
+    let state = include_str!("../../tests/staende/0.1.3-frage.json");
+    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, ? FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
+    kit.db.close().await;
+    let (kit, app, _, spiele) = crate::build(config).await.unwrap();
+    let archive = || async { call(&app, "alice", "GET", "/api/archiv", None).await.1.as_array().unwrap().clone() };
+    let code = spiele.code_of(1).unwrap();
+    let photos = spiele.pictures();
+    let before = serde_json::to_value(spiele.game(&code)).unwrap();
+    let phone = Phone { cookie: format!("quiz_mit={code}.{}", before["players"][0]["token"].as_str().unwrap()) };
+
+    // Beendet: weg vom Bildschirm, aber im Archiv, und die Fotos bleiben in Gebrauch.
+    assert_eq!(call(&app, "alice", "DELETE", "/api/spiel", None).await.0, 204);
+    assert!(spiele.game(&code).is_none() && raw(&app, &phone.cookie, "GET", "/mit/api/ich", None).await.1["code"].is_null());
+    let rows = archive().await;
+    assert_eq!((rows.len(), &rows[0]["kind"], &rows[0]["code"], &rows[0]["players"]), (1, &json!("beendet"), &json!(code), &json!(3)));
+    assert!(photos.iter().all(|p| !p.is_empty()) && archiv::images(&kit.db).await.unwrap().into_iter().collect::<HashSet<_>>() == photos);
+    let path = format!("/api/archiv/{}", rows[0]["id"]);
+    // Nur der eigene Spielleiter kommt heran.
+    assert_eq!(call(&app, "bob", "GET", "/api/archiv", None).await.1, json!([]));
+    assert_eq!(call(&app, "bob", "POST", &format!("{path}/zurueck"), None).await.0, 404);
+    assert_eq!(call(&app, "bob", "DELETE", &path, None).await.0, 404);
+
+    // Inzwischen läuft ein anderes. Beim Zurückholen kommt das seinerseits ins Archiv.
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({ "name": "Neues" }))).await;
+    let other = spiele.code_of(1).unwrap();
+    Phone::join(&app, &spiele, &other, "Dora").await;
+    assert_eq!(call(&app, "alice", "POST", &format!("{path}/zurueck"), None).await.0, 204);
+    let after = serde_json::to_value(spiele.game(&code)).unwrap();
+    let mut lost = missing(&before, &after, "");
+    lost.retain(|l| !l.starts_with(".paused"));
+    assert_eq!(lost, Vec::<String>::new());
+    assert!(after["paused"].is_object(), "eine offene Frage wartet in der Pause");
+    assert!(spiele.game(&other).is_none());
+    assert_eq!(raw(&app, &phone.cookie, "GET", "/mit/api/ich", None).await.1["code"], json!(code), "das alte Handy ist wieder drin");
+    let rows = archive().await;
+    assert_eq!((rows.len(), &rows[0]["name"], &rows[0]["kind"]), (2, &json!("Neues"), &json!("beendet")));
+    assert_eq!(call(&app, "alice", "DELETE", &path, None).await.0, 204);
+    assert_eq!(archive().await.len(), 1);
+    // Mit dem Konto verschwindet auch sein Archiv.
+    sqlx::query("DELETE FROM users WHERE username = 'alice'").execute(&kit.db).await.unwrap();
+    assert!(archiv::images(&kit.db).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn sichert_von_selbst_und_vor_allem_was_etwas_loescht() {
+    let (kit, app, _, spiele) = crate::build(config("autosave")).await.unwrap();
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
+    assert_eq!(call(&app, "alice", "POST", "/api/archiv", None).await.0, 409, "ohne Mitspieler nichts zu sichern");
+    let code = spiele.code_of(1).unwrap();
+    let (anna, _) = (Phone::join(&app, &spiele, &code, "Anna").await, Phone::join(&app, &spiele, &code, "Ben").await);
+    Phone::join(&app, &spiele, &code, "Cem").await;
+    let start = now();
+    let notes = || async { sqlx::query_scalar::<_, String>("SELECT note FROM archive ORDER BY id").fetch_all(&kit.db).await.unwrap() };
+    let touch = |at: i64| { spiele.change(&code, |_| Ok(())).unwrap(); spiele.tick(at) };
+    touch(start).await.unwrap();
+    assert!(notes().await.is_empty(), "erst nach zehn Minuten");
+    touch(start + archiv::EVERY_MS + 1000).await.unwrap();
+    spiele.tick(start + 5 * archiv::EVERY_MS).await.unwrap();
+    assert_eq!(notes().await, ["Automatisch"], "ohne Änderung keine neue");
+
+    assert_eq!(call(&app, "alice", "DELETE", "/api/spiel/spieler/2", None).await.0, 204);
+    assert_eq!(call(&app, "alice", "DELETE", "/api/spiel/spieler/2", None).await.0, 404);
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel/weiter", Some(json!({ "step": 0 }))).await.0, 204);
+    assert_eq!(call(&app, "alice", "POST", "/api/archiv", None).await.0, 204);
+    spiele.tick(start + archiv::EVERY_MS + 2000).await.unwrap();
+    assert_eq!(notes().await, ["Automatisch", "Von Hand gesichert", "Bevor Ben entfernt wurde", "Vor dem Start"]);
+
+    // Zurück vor das Entfernen: Ben ist wieder da, Annas Handy bleibt verbunden und sieht einen neuen Schritt.
+    let online = spiele.connect(&code, anna.cookie.rsplit('.').next().unwrap());
+    let id: i64 = sqlx::query_scalar("SELECT id FROM archive WHERE note LIKE 'Bevor%'").fetch_one(&kit.db).await.unwrap();
+    let step = spiele.read(&code, |g| Some(g.step)).unwrap();
+    assert_eq!(call(&app, "alice", "POST", &format!("/api/archiv/{id}/zurueck"), None).await.0, 204);
+    let now_is = spiele.game(&code).unwrap();
+    assert_eq!((now_is.players.len(), now_is.phase, now_is.players[0].online), (3, logik::Phase::Lobby, 1));
+    assert!(now_is.step > step && now_is.paused.is_none());
+    assert_eq!(notes().await.last().unwrap(), "Vor dem Zurückholen");
+    drop(online);
+
+    // Viele automatische werden ausgedünnt, die von Hand bleibt.
+    for i in 0..80 { touch(start + (i + 10) * archiv::EVERY_MS).await.unwrap(); }
+    let count = |kind: &'static str| sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM archive WHERE kind = ?").bind(kind).fetch_one(&kit.db);
+    assert!((30..=32).contains(&count("auto").await.unwrap()));
+    archiv::sweep(&kit.db, start + 60 * 24 * 60 * 60 * 1000).await.unwrap();
+    assert_eq!((count("auto").await.unwrap(), count("hand").await.unwrap()), (0, 1));
+    // Auch ein vergessenes Quiz geht nicht verloren.
+    spiele.tick(now() + 2 * KEEP_MS).await.unwrap();
+    assert_eq!((spiele.code_of(1), count("beendet").await.unwrap()), (None, 1));
+}

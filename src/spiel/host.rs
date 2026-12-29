@@ -60,6 +60,10 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     game.midnight = input.midnight;
     game.choose_categories(chosen)?;
     game.headlines = karten::headlines(&spiele.kit.db, user.id).await?;
+    // Ein zu Ende gespieltes macht Platz und kommt ins Archiv.
+    if spiele.code_of(user.id).and_then(|c| spiele.game(&c)).is_some_and(|g| g.phase == Phase::Ende) {
+        spiele.end(user.id).await?;
+    }
     spiele.insert(user.id, |code| {
         game.code = code;
         game
@@ -70,7 +74,7 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn own(spiele: &Spiele, user: &CurrentUser) -> AppResult<String> {
+pub(super) fn own(spiele: &Spiele, user: &CurrentUser) -> AppResult<String> {
     spiele.code_of(user.id).ok_or(AppError::NotFound)
 }
 
@@ -128,7 +132,11 @@ async fn choose(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
 }
 
 async fn kick(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.kick(id, now()))?;
+    let code = own(&spiele, &user)?;
+    // Mit dem Mitspieler verschwinden auch seine Fragen.
+    let name = spiele.read(&code, |g| g.player(id).map(|p| p.name.clone())).ok_or(AppError::NotFound)?;
+    spiele.snap(&code, format!("Bevor {name} entfernt wurde"));
+    spiele.change(&code, |g| g.kick(id, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -167,7 +175,7 @@ async fn release(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path
 }
 
 async fn end(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<StatusCode> {
-    spiele.remove(user.id).await?;
+    spiele.end(user.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1,6 +1,7 @@
 //! Laufende Spiele im Arbeitsspeicher. Ein Takt schließt Fragen und schreibt Geändertes in die Datenbank, damit ein
 //! Neustart mitten in der Party nichts kostet.
 
+pub mod archiv;
 pub mod freigabe;
 pub mod gast;
 pub mod host;
@@ -22,6 +23,7 @@ use axum::{
         IntoResponse, Response,
     },
 };
+use archiv::Snap;
 use bauhaus_kit::{AppError, AppResult, Images, Kit};
 use futures_util::stream;
 use logik::Game;
@@ -45,11 +47,31 @@ fn new_token() -> AppResult<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Vier Buchstaben ohne I und O, die sich am Fernseher mit 1 und 0 verwechseln lassen.
+fn free_code(games: &HashMap<String, Entry>) -> AppResult<String> {
+    const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+    loop {
+        let mut bytes = [0u8; 4];
+        getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("Zufall: {e}"))?;
+        let code: String = bytes.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect();
+        if !games.contains_key(&code) { return Ok(code); }
+    }
+}
+
 struct Entry {
     game: Game,
     changed: watch::Sender<()>,
     dirty: bool,
     touched: i64,
+    /// Wann zuletzt von selbst gesichert wurde und welche Stände noch ins Archiv müssen.
+    kept: i64,
+    snaps: Vec<Snap>,
+}
+
+impl Entry {
+    fn new(game: Game, dirty: bool, touched: i64, kept: i64) -> Self {
+        Self { game, changed: watch::Sender::new(()), dirty, touched, kept, snaps: Vec::new() }
+    }
 }
 
 #[derive(Clone)]
@@ -71,7 +93,7 @@ impl Spiele {
             let mut game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
             // Kam die Schlagzeile erst mit einem Update dazu, bekommen sie auch alle, die schon fertig geschrieben haben.
             let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id).await?);
-            games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty, touched });
+            games.insert(game.code.clone(), Entry::new(game, dirty, touched, 0));
         }
         Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
     }
@@ -108,6 +130,7 @@ impl Spiele {
         let mut save = Vec::new();
         let mut old = Vec::new();
         let mut over = Vec::new();
+        let mut snaps = Vec::new();
         {
             let mut games = self.lock();
             for e in games.values_mut() {
@@ -122,6 +145,11 @@ impl Spiele {
                 if let Some(token) = e.game.recap.clone().filter(|_| !e.game.recap_saved) {
                     over.push((token, e.game.clone()));
                 }
+                if e.dirty && now - e.kept >= archiv::EVERY_MS {
+                    e.kept = now;
+                    e.snaps.push(Snap::auto(&e.game, "Automatisch"));
+                }
+                snaps.append(&mut e.snaps);
                 if e.dirty {
                     save.push((e.game.code.clone(), e.game.user_id, serde_json::to_string(&e.game)?));
                     e.dirty = false;
@@ -130,7 +158,7 @@ impl Spiele {
             }
             games.retain(|_, e| {
                 let keep = now - e.touched < KEEP_MS;
-                if !keep { old.push(e.game.user_id); }
+                if !keep { old.push(e.game.clone()); }
                 keep
             });
         }
@@ -163,7 +191,15 @@ impl Spiele {
                 return Err(err.into());
             }
         }
-        for user_id in old {
+        for snap in snaps {
+            // Eine Sicherung, die nicht klappt, darf das Spiel nicht aufhalten.
+            if let Err(err) = archiv::save(&self.kit.db, &snap, now).await {
+                tracing::error!(error = ?err, "archiving a game failed");
+            }
+        }
+        for game in old {
+            let user_id = game.user_id;
+            archiv::save(&self.kit.db, &Snap { game, kind: archiv::Kind::Beendet, note: "Zwei Wochen unbenutzt".into() }, now).await?;
             sqlx::query("DELETE FROM games WHERE user_id = ?").bind(user_id).execute(&self.kit.db).await?;
         }
         Ok(())
@@ -173,7 +209,13 @@ impl Spiele {
     fn change<T>(&self, code: &str, work: impl FnOnce(&mut Game) -> AppResult<T>) -> AppResult<T> {
         let mut games = self.lock();
         let e = games.get_mut(code).ok_or(AppError::NotFound)?;
+        let waiting = |g: &Game| matches!(g.phase, logik::Phase::Lobby | logik::Phase::Schreiben);
+        let before = waiting(&e.game).then(|| e.game.clone());
         let out = work(&mut e.game)?;
+        // Zu früh gestartet? Der Stand davor, mit allen Fragen, bleibt.
+        if let Some(before) = before.filter(|_| !waiting(&e.game)) {
+            e.snaps.push(Snap::auto(&before, "Vor dem Start"));
+        }
         e.dirty = true;
         e.changed.send_replace(());
         Ok(out)
@@ -190,6 +232,38 @@ impl Spiele {
 
     fn read<T>(&self, code: &str, look: impl FnOnce(&Game) -> Option<T>) -> Option<T> {
         self.lock().get(code).and_then(|e| look(&e.game))
+    }
+
+    fn game(&self, code: &str) -> Option<Game> {
+        self.read(code, |g| Some(g.clone()))
+    }
+
+    /// Merkt den Stand von jetzt, bevor etwas verschwindet.
+    fn snap(&self, code: &str, note: String) {
+        if let Some(e) = self.lock().get_mut(code) {
+            e.snaps.push(Snap::auto(&e.game, note));
+        }
+    }
+
+    /// Setzt einen gesicherten Stand ein. Mit demselben Code bleiben alle Geräte verbunden.
+    fn replace(&self, user_id: i64, mut game: Game, at: i64) -> AppResult<String> {
+        let mut games = self.lock();
+        game.user_id = user_id;
+        if let Some(e) = games.get_mut(&game.code).filter(|e| e.game.user_id == user_id) {
+            game.come_back(Some(&e.game), at);
+            e.game = game;
+            e.dirty = true;
+            e.changed.send_replace(());
+            return Ok(e.game.code.clone());
+        }
+        game.come_back(None, at);
+        if games.contains_key(&game.code) {
+            game.code = free_code(&games)?;
+        }
+        games.retain(|_, e| e.game.user_id != user_id);
+        let code = game.code.clone();
+        games.insert(code.clone(), Entry::new(game, true, now(), now()));
+        Ok(code)
     }
 
     /// Übernimmt den Vorrat an Schlagzeilen aus den Karten, die der Spielleiter inzwischen geändert haben kann.
@@ -210,6 +284,8 @@ impl Spiele {
     pub async fn sweep(&self) -> anyhow::Result<()> {
         let mut used = self.pictures();
         used.extend(rueckblick::images(&self.kit.db).await?);
+        archiv::sweep(&self.kit.db, now()).await?;
+        used.extend(archiv::images(&self.kit.db).await?);
         self.images.sweep(&used).await?;
         Ok(())
     }
@@ -223,25 +299,26 @@ impl Spiele {
         self.lock().values().find(|e| e.game.user_id == user_id).map(|e| e.game.code.clone())
     }
 
-    /// Vier Buchstaben ohne I und O, die sich am Fernseher mit 1 und 0 verwechseln lassen.
     fn insert(&self, user_id: i64, make: impl FnOnce(String) -> Game) -> AppResult<()> {
-        const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
         let mut games = self.lock();
         if games.values().any(|e| e.game.user_id == user_id && e.game.phase != logik::Phase::Ende) {
             return Err(AppError::Conflict("Es läuft schon ein Spiel.".into()));
         }
-        let code = loop {
-            let mut bytes = [0u8; 4];
-            getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("Zufall: {e}"))?;
-            let code: String = bytes.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect();
-            if !games.contains_key(&code) { break code; }
-        };
+        let code = free_code(&games)?;
         games.retain(|_, e| e.game.user_id != user_id);
-        games.insert(code.clone(), Entry { game: make(code), changed: watch::Sender::new(()), dirty: true, touched: now() });
+        games.insert(code.clone(), Entry::new(make(code), true, now(), now()));
         Ok(())
     }
 
-    /// Beendet das Spiel eines Nutzers, auch in der Datenbank.
+    /// Beendet das Spiel eines Nutzers. Erst wenn es im Archiv liegt, verschwindet es.
+    pub async fn end(&self, user_id: i64) -> AppResult<()> {
+        if let Some(game) = self.code_of(user_id).and_then(|c| self.game(&c)) {
+            archiv::save(&self.kit.db, &archiv::ended(game), now()).await?;
+        }
+        self.remove(user_id).await
+    }
+
+    /// Entfernt das Spiel eines Nutzers ohne Spur, auch aus der Datenbank.
     pub async fn remove(&self, user_id: i64) -> AppResult<()> {
         self.lock().retain(|_, e| e.game.user_id != user_id);
         sqlx::query("DELETE FROM games WHERE user_id = ?").bind(user_id).execute(&self.kit.db).await?;

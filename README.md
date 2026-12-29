@@ -23,7 +23,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Eigenes Bild:** Ein Gesicht aussuchen oder ein Foto zuschneiden, auch noch nach dem Beitreten.
 - **Fotofragen:** Zu jeder Frage passt ein Foto vom Handy.
 - **Geheimer Link:** Unter „Karten, Kategorien“ einschalten und verschicken. Damit bearbeiten andere deine Kategorien ohne Anmeldung, löschen können sie nichts. Abschalten geht jederzeit.
-- **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, das Spiel bleibt zwei Wochen gespeichert. Auf dem Bildschirm und am Handy steht mit Namen, wer schon fertig ist.
+- **Vorab schreiben:** In den Einstellungen einschalten und den Link aus dem Menü verschicken. Alle schreiben ihre Fragen in Ruhe vor dem Abend, nach zwei Wochen ohne Änderung wandert das Spiel ins Archiv. Auf dem Bildschirm und am Handy steht mit Namen, wer schon fertig ist.
 - **Schätzfragen:** Statt Antworten zur Auswahl ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
 - **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
 - **Abstimmungen:** „Wer von uns würde am ehesten …?“ Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert 500 Punkte.
@@ -33,6 +33,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Emojis:** Vom Handy geschickt, steigen sie am Rand des großen Bildschirms auf.
 - **Teams (aus, bis man sie einschaltet):** Zwei bis vier ausgeloste Teams, nach jeder Kategorie trinkt das schwächste.
 - **Beweisfotos (aus, bis man sie einschaltet):** Bei einer Pflicht macht jemand ein Foto, vor den Preisen läuft die Diashow. Im Rückblick zum Teilen sind diese Fotos nicht.
+- **Archiv:** Jedes Quiz wird von selbst gesichert, alle zehn Minuten, vor dem Start, vor dem Entfernen eines Mitspielers und beim Beenden. Mit Spielstand, Mitspielern, Fragen und Fotos. Zurückholen und von Hand sichern geht im Menü unter „Sichern und zurückholen“, nach dem Beenden auf der Startseite. Die Handys sind dann von selbst wieder dabei. Automatische Stände verschwinden nach einem Monat, beendete und von Hand gesicherte bleiben, bis du sie löschst.
 - **Rückblick:** Nach der Siegerehrung gibt es eine Seite mit Rangliste, Preisen und den besten Fragen, zum Teilen per Link ohne Anmeldung. Löschen geht auf der Startseite.
 - **Ton:** Der große Bildschirm tickt, trommelt und jubelt, abschaltbar im Menü.
 - **Akku leer:** Mit einem anderen Handy den QR-Code scannen und auf den eigenen Namen tippen. Die Punkte bleiben.

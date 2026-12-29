@@ -4,6 +4,7 @@ import { $, html, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
 import { confirmDialog, toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake, timing } from '/mit/live.js';
+import { archiveLink } from './archiv.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
@@ -21,7 +22,8 @@ async function hasGame({ root, signal }, onStart) {
   render(root, html`<div class="state-box start"><h1 class="section-title">Neues Spiel</h1>
     <p class="body-copy">Alle scannen den QR-Code, denken sich Fragen und Strafen aus, und dann wird getippt. Wer falsch liegt, bekommt Wahrheit oder Pflicht, oder trinkt.</p>
     <div class="field"><label for="quiz-name">Name (freiwillig)</label><input class="input" id="quiz-name" maxlength="30" autocomplete="off" placeholder="Quiz"></div>
-    <button type="button" class="btn btn--primary" data-open>Kategorien aussuchen</button></div><div data-recaps></div>`);
+    <button type="button" class="btn btn--primary" data-open>Kategorien aussuchen</button></div><div data-archive-link></div><div data-recaps></div>`);
+  archiveLink($('[data-archive-link]', root), signal, onStart);
   recapList($('[data-recaps]', root), signal);
   $('[data-open]', root).addEventListener('click', async (e) => {
     e.target.disabled = true;
