@@ -10,6 +10,7 @@ import { duration, played, rulesList } from './regeln.js';
 import { openLook } from './aussehen.js';
 import { openCountdown } from './countdown.js';
 import { openSets } from './saetze.js';
+import { openArchive } from './archiv.js';
 import { isLoud, setLoud } from './ton.js';
 import { t } from '/mit/sprache.js';
 
@@ -34,6 +35,7 @@ export function openMenu(current) {
     !state.paused && state.rules.midnight && state.midnight && ['trial', 'Countdown ausprobieren'],
     state.phase !== 'ende' && ['countdown', 'Countdown einstellen'],
     ['cards', 'Karten bearbeiten'],
+    ['archive', 'Sichern und zurückholen'],
     ['sets', 'Gespeicherte Fragen'],
     ['all', 'Alle Quizze'],
   ].filter(Boolean);
@@ -57,10 +59,11 @@ export function openMenu(current) {
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
     admin: () => openAdmin(state),
+    archive: () => openArchive(state, (code) => { location.hash = `#/?code=${encodeURIComponent(code)}`; }),
     cards: () => { location.hash = '#/karten'; },
     all: () => { location.hash = '#/?alle=1'; },
     end: async () => {
-      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg. Willst du die Fragen behalten, speichere sie vorher im Menü unter „Gespeicherte Fragen“.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del(here('/api/spiel')));
+      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Das Quiz kommt mit Spielstand, Fragen und Fotos ins Archiv. Von der Startseite aus kannst du es wieder zurückholen.', confirmLabel: 'Spiel beenden', danger: true }) && await attempt(() => api.del(here('/api/spiel')))) toast('Beendet. Das Quiz liegt im Archiv.');
     },
   };
   modal.el.addEventListener('click', (e) => {

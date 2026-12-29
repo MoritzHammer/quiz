@@ -150,3 +150,5 @@ body:has(.stage) :is(.site-header, .bottom-nav) { display: none; }
 .fly-name { padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--ink); color: var(--paper); font-size: var(--text-sm); font-weight: 700; }
 @keyframes fly { from { opacity: 0; transform: translateY(100%); } 12% { opacity: 1; } 80% { opacity: 1; } to { opacity: 0; transform: translate(var(--drift), -85vh); } }
 .deal { position: fixed; inset: 0; z-index: var(--z-dialog); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-5); padding: var(--space-6); background: var(--red); color: var(--on-color); text-align: center; overflow-wrap: anywhere; }
+section.start { margin-top: var(--space-6); }
+summary + .list { margin-top: var(--space-3); }

@@ -208,6 +208,9 @@ async fn choose(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<
 }
 
 async fn kick(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u32>) -> AppResult<StatusCode> {
+    // Mit dem Mitspieler verschwinden auch seine Fragen.
+    let name = spiele.read(&code, |g| g.player(id).map(|p| p.name.clone())).ok_or(AppError::NotFound)?;
+    spiele.snap(&code, format!("Bevor {name} entfernt wurde"));
     spiele.change(&code, |g| g.kick(id, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -247,7 +250,7 @@ async fn release(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u3
 }
 
 async fn end(State(spiele): State<Spiele>, Own(code): Own) -> AppResult<StatusCode> {
-    spiele.remove(&code).await?;
+    spiele.end(&code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

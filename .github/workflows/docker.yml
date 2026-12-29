@@ -37,7 +37,10 @@ jobs:
           LAPTOP_IP=127.0.0.1 docker compose -f docker-compose.offline.yml config --quiet
           version="$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n 1)"
           for file in docker-compose.yml docker-compose.offline.yml; do
-            grep -q "QUIZ_VERSION:-${version}}" "$file" || { echo "::error::$file nennt nicht die Version $version aus Cargo.toml"; exit 1; }
+            grep -q "QUIZ_VERSION:-${version}}" "$file" && continue
+            # Zwischen zwei Releases nennt main die zuletzt veröffentlichte Version, denn Portainer liest die Datei von hier.
+            if [ "$GITHUB_EVENT_NAME" = "release" ]; then echo "::error::$file nennt nicht die Version $version aus Cargo.toml"; exit 1; fi
+            echo "::warning::$file nennt noch nicht die Version $version aus Cargo.toml"
           done
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -131,6 +134,7 @@ jobs:
           set -euo pipefail
           version="$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n 1)"
           docker tag "${IMAGE}:sha-${GITHUB_SHA}" "${IMAGE}:${version}"
+          export QUIZ_VERSION="$version"
           docker compose up -d --pull never --wait
           docker compose exec quiz curl -fsS http://127.0.0.1:8080/health
           docker compose down

@@ -1428,3 +1428,65 @@ test('Admin-Handy als Fernbedienung: mehr Zeit, überspringen, Spickzettel, trin
   for (const phone of phones) await phone.context().close();
   await page.request.delete('/api/spiel');
 });
+
+test('Archiv: Aus Versehen beendet und zurückgeholt, die Handys sind von selbst wieder dabei', async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: { name: 'Archivtest' } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  await page.request.put('/api/spiel/regeln', { data: { rounds: 2, per_player: 1, losers: 1, surprises: 0, bets: 0, partners: false, headlines: false, early: true, seconds: 60 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const phones = [];
+  for (const name of ['Anna', 'Ben', 'Cem']) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+    await expect(phones.at(-1).getByText('Schritt 1 von 2')).toBeVisible();
+    await phones.at(-1).request.post('/mit/api/frage', { data: { slot: 0, title: `Frage von ${name}?`, options: ['1', '2', '3', '4'], correct: 0 } });
+    await phones.at(-1).request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Hüpf' } });
+  }
+  const dialog = page.getByRole('dialog');
+  const menu = async (name) => { await page.getByRole('button', { name: 'Menü' }).click(); await dialog.getByRole('button', { name, exact: true }).click(); };
+  // Von Hand sichern, dann Ben samt seiner Frage entfernen und genau das zurücknehmen.
+  await menu('Sichern und zurückholen');
+  await dialog.getByRole('button', { name: 'Jetzt sichern' }).click();
+  await expect(dialog.getByText('Von Hand gesichert. 3 Mitspieler, 3 Fragen, vor dem Start.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.request.delete('/api/spiel/spieler/2');
+  await expect(phones[1].getByRole('heading', { name: 'Mitspielen' })).toBeVisible();
+  await expect.poll(async () => (await page.request.get('/api/archiv')).text()).toContain('Bevor Ben');
+  await menu('Sichern und zurückholen');
+  await dialog.locator('section', { hasText: 'läuft gerade' }).getByText(/^Automatisch gesichert/).click();
+  const undo = dialog.locator('.list-row', { hasText: 'Bevor Ben entfernt wurde' });
+  await expect(undo).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('archiv.png') });
+  await undo.getByRole('button', { name: /zurückholen$/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Zurückholen' }).click();
+  await expect(phones[1].getByRole('heading', { name: 'Alles fertig' })).toBeVisible({ timeout: 15_000 });
+
+  // Mitten in einer Frage beendet.
+  const next = page.locator('[data-next]');
+  for (let i = 0; i < 40 && !await page.locator('.stage-question').isVisible(); i++) { await next.click(); await page.waitForTimeout(200); }
+  const question = await page.locator('.stage-question').innerText();
+  await menu('Spiel beenden');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Spiel beenden' }).click();
+  await expect(page.getByText(/^Zuletzt gesichert: Archivtest/)).toBeVisible();
+  for (const phone of phones) await expect(phone.getByRole('heading', { name: 'Mitspielen' })).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('start.png') });
+  await page.getByRole('button', { name: 'Archiv öffnen' }).click();
+  await dialog.locator('.list-row', { hasText: 'mitten im Spiel' }).first().getByRole('button', { name: /zurückholen$/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Zurückholen' }).click();
+  await expect(page.getByRole('heading', { name: 'Pause' })).toBeVisible();
+  await expect(phones[2].getByRole('heading', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+  await next.click();
+  await expect(page.locator('.stage-question')).toHaveText(question);
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+  await page.request.delete('/api/spiel');
+});

@@ -5,6 +5,7 @@ import { banner } from '/kit/js/shell.js';
 import { toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake, timing } from '/mit/live.js';
 import { newYear } from './countdown.js';
+import { archiveLink } from './archiv.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
 import { play, unlock } from './ton.js';
@@ -55,7 +56,8 @@ async function overview({ root, signal }, games) {
     <div class="field"><label for="quiz-name">Name (freiwillig)</label><input class="input" id="quiz-name" maxlength="30" autocomplete="off" placeholder="Quiz"></div>
     <div class="field"><label for="quiz-for">Anlass</label><select class="select" id="quiz-for"></select><p class="hint" data-about></p></div>
     <div class="field"><label for="quiz-lang">Sprache</label><select class="select" id="quiz-lang"><option value="de">Deutsch</option><option value="en">Englisch</option></select><p class="hint">Gilt für alle Handys und den großen Bildschirm. Menü und Einstellungen bleiben deutsch.</p></div>
-    <button type="button" class="btn btn--primary" data-open disabled>Kategorien aussuchen</button></div><div data-recaps></div>`);
+    <button type="button" class="btn btn--primary" data-open disabled>Kategorien aussuchen</button></div><div data-archive-link></div><div data-recaps></div>`);
+  archiveLink($('[data-archive-link]', root), signal, (code) => { location.hash = stageLink(code); });
   recapList($('[data-recaps]', root), signal);
   // Jede Sprache bringt eigene Kategorien und Anlässe mit.
   const lang = $('#quiz-lang', root);

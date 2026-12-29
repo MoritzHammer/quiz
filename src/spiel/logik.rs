@@ -19,6 +19,7 @@ mod standardfrage;
 mod strafe;
 mod vorrat;
 mod wette;
+mod zurueck;
 mod zuschauer;
 mod zwischenspiel;
 
