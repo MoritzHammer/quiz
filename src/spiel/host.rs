@@ -1,7 +1,8 @@
 //! Der große Bildschirm: Spiel eröffnen, weiterschalten, beenden. Alles hinter der Anmeldung.
 
 use axum::{
-    extract::{Path, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -12,15 +13,19 @@ use qrcode::{render::svg, QrCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, Spiele};
-use crate::karten;
+use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, platz::Own, Spiele};
+use crate::{anlass::{self, Occasion}, karten, sprache::Lang};
 
 pub fn routes(spiele: Spiele) -> Router {
     Router::new()
         .route("/spiel", get(current).post(create).delete(end))
+        .route("/auswahl", get(offer))
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
         .route("/spiel/name", put(rename))
+        .route("/spiel/farbe", put(paint))
+        .route("/spiel/logo", post(logo).delete(drop_logo).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
+        .route("/spiel/countdown", put(countdown))
         .route("/spiel/kategorien", put(choose_categories))
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
@@ -32,9 +37,25 @@ pub fn routes(spiele: Spiele) -> Router {
         .with_state(spiele)
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Spoken {
+    lang: Lang,
+}
+
+/// Was es für ein neues Quiz in dieser Sprache auszusuchen gibt.
+async fn offer(State(spiele): State<Spiele>, user: CurrentUser, Query(input): Query<Spoken>) -> AppResult<Json<Value>> {
+    let (categories, chosen, _) = karten::for_game(&spiele.kit, &user, input.lang).await?;
+    let categories: Vec<Value> = categories.iter().map(|c| json!({ "title": c.title, "chosen": chosen.contains(&c.title) })).collect();
+    let occasions: &[Occasion] = anlass::all(input.lang);
+    Ok(Json(json!({ "categories": categories, "occasions": occasions })))
+}
+
+/// Alle Quizze des Nutzers. `game` steht nur da, wenn es genau eines ist: Dann geht es ohne Umweg dorthin.
 async fn current(State(spiele): State<Spiele>, user: CurrentUser) -> Json<Value> {
-    let game = spiele.code_of(user.id).and_then(|c| spiele.read(&c, |g| Some(json!({ "code": g.code, "name": g.name, "phase": g.phase, "players": g.players.len() }))));
-    Json(json!({ "game": game }))
+    let about = |g: &Game| Some(json!({ "code": g.code, "name": g.name, "color": g.color, "logo": g.logo, "phase": g.phase, "players": g.players.len(), "written": g.players.iter().filter(|p| p.is_ready()).count() }));
+    let games: Vec<Value> = spiele.codes_of(user.id).iter().filter_map(|c| spiele.read(c, about)).collect();
+    Json(json!({ "game": games.first().filter(|_| games.len() == 1), "games": games }))
 }
 
 #[derive(Default, Deserialize)]
@@ -44,13 +65,22 @@ struct Create {
     name: String,
     /// Der Jahreswechsel in der Zeitzone des großen Bildschirms, Millisekunden seit 1970.
     midnight: Option<i64>,
-    /// Titel der Kategorien. Ohne Angabe gilt die Auswahl vom letzten Mal.
+    /// Siehe `anlass.rs`, leer heißt keiner.
+    #[serde(default)]
+    occasion: String,
+    #[serde(default)]
+    lang: Lang,
+    /// Titel der Kategorien. Ohne Angabe gelten die des Anlasses oder die Auswahl vom letzten Mal.
     categories: Option<Vec<String>>,
 }
 
-/// Ein laufendes Spiel muss man erst beenden, damit es niemand aus Versehen ersetzt.
-async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<StatusCode> {
-    let (categories, last, dares) = karten::for_game(&spiele.kit, &user).await?;
+async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Create>) -> AppResult<Json<Value>> {
+    let occasion = anlass::find(&input.occasion, input.lang)?;
+    let (mut categories, mut last, mut dares) = karten::for_game(&spiele.kit, &user, input.lang).await?;
+    if let Some(o) = occasion {
+        o.apply(&mut categories, &mut dares);
+        last = o.titles();
+    }
     if categories.is_empty() {
         return Err(AppError::bad("Es gibt keine Kategorien. Leg unter Karten mindestens eine an."));
     }
@@ -58,24 +88,30 @@ async fn create(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Js
     let mut game = Game::new(String::new(), user.id, categories, dares);
     game.rename(&input.name)?;
     game.midnight = input.midnight;
+    game.lang = input.lang;
+    if let Some(o) = occasion {
+        game.occasion = o.key.clone();
+        if game.name.is_empty() {
+            game.rename(&o.quiz)?;
+        }
+        game.midnight = input.midnight.filter(|_| o.countdown);
+        game.rules.dry = o.dry;
+        game.rules.seconds = o.seconds.unwrap_or(game.rules.seconds);
+    }
     game.choose_categories(chosen)?;
-    game.headlines = karten::headlines(&spiele.kit.db, user.id).await?;
-    spiele.insert(user.id, |code| {
+    game.headlines = karten::headlines(&spiele.kit.db, user.id, &input.occasion, input.lang).await?;
+    let code = spiele.insert(user.id, |code| {
         game.code = code;
         game
     })?;
-    if input.categories.is_some() {
+    if input.categories.is_some() && occasion.is_none() && input.lang == Lang::De {
         karten::remember(&spiele.kit, &user, chosen).await?;
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(json!({ "code": code })))
 }
 
-fn own(spiele: &Spiele, user: &CurrentUser) -> AppResult<String> {
-    spiele.code_of(user.id).ok_or(AppError::NotFound)
-}
-
-async fn rules(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Rules>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.set_rules(input))?;
+async fn rules(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Rules>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.set_rules(input))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -84,8 +120,35 @@ struct Name {
     name: String,
 }
 
-async fn rename(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Name>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.rename(&input.name))?;
+async fn rename(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Name>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.rename(&input.name))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Paint {
+    color: String,
+}
+
+async fn paint(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Paint>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.paint(&input.color))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn logo(State(spiele): State<Spiele>, Own(code): Own, headers: HeaderMap, body: Bytes) -> AppResult<Json<Value>> {
+    let image = super::gast::store(&spiele, &headers, body).await?;
+    spiele.change(&code, |g| {
+        g.logo = Some(image.clone());
+        Ok(())
+    })?;
+    Ok(Json(json!({ "image": image })))
+}
+
+async fn drop_logo(State(spiele): State<Spiele>, Own(code): Own) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| {
+        g.logo = None;
+        Ok(())
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -94,14 +157,31 @@ struct Chosen {
     categories: Vec<String>,
 }
 
-async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
+async fn choose_categories(State(spiele): State<Spiele>, user: CurrentUser, Own(code): Own, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
     // Seit dem Eröffnen können Karten dazugekommen sein, auch über den geheimen Link.
-    let (cards, ..) = karten::for_game(&spiele.kit, &user).await?;
-    spiele.change(&own(&spiele, &user)?, |g| {
+    let lang = spiele.read(&code, |g| Some(g.lang)).unwrap_or_default();
+    let (cards, ..) = karten::for_game(&spiele.kit, &user, lang).await?;
+    let special = spiele.change(&code, |g| {
         g.add_categories(cards);
-        g.choose_categories(&input.categories)
+        g.choose_categories(&input.categories)?;
+        Ok(!g.occasion.is_empty() || g.lang != Lang::De)
     })?;
-    karten::remember(&spiele.kit, &user, &input.categories).await?;
+    if !special {
+        karten::remember(&spiele.kit, &user, &input.categories).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Countdown {
+    /// Millisekunden seit 1970, ohne Angabe ist er aus.
+    at: Option<i64>,
+    #[serde(default)]
+    wish: String,
+}
+
+async fn countdown(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Countdown>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.set_countdown(input.at, &input.wish, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -110,8 +190,8 @@ struct Next {
     step: u32,
 }
 
-async fn next(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Next>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.next(input.step, now()))?;
+async fn next(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Next>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.next(input.step, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -122,13 +202,13 @@ struct Choose {
 }
 
 /// Für alle, deren Handy gerade nicht mitspielt: Die Wahl geht auch am großen Bildschirm.
-async fn choose(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Choose>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.choose(input.step, input.kind))?;
+async fn choose(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Choose>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.choose(input.step, input.kind))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn kick(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.kick(id, now()))?;
+async fn kick(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u32>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.kick(id, now()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -140,8 +220,8 @@ struct PauseInput {
     trial: bool,
 }
 
-async fn pause(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<PauseInput>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| {
+async fn pause(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<PauseInput>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| {
         if input.on { g.pause(input.trial, now()) } else { g.resume(now()) }
         Ok(())
     })?;
@@ -154,20 +234,20 @@ struct Admin {
 }
 
 /// Dieser Mitspieler darf am Handy weiterschalten. Geht auch mitten im Spiel.
-async fn admin(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Admin>) -> AppResult<StatusCode> {
-    spiele.change(&own(&spiele, &user)?, |g| g.set_admin(input.id))?;
+async fn admin(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Admin>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.set_admin(input.id))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Handy leer oder verloren: Der Platz wird frei, damit ein anderes Handy damit weiterspielen kann.
-async fn release(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
+async fn release(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u32>) -> AppResult<StatusCode> {
     let token = new_token()?;
-    spiele.change(&own(&spiele, &user)?, |g| g.release(id, token))?;
+    spiele.change(&code, |g| g.release(id, token))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn end(State(spiele): State<Spiele>, user: CurrentUser) -> AppResult<StatusCode> {
-    spiele.remove(user.id).await?;
+async fn end(State(spiele): State<Spiele>, Own(code): Own) -> AppResult<StatusCode> {
+    spiele.remove(&code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -181,16 +261,17 @@ pub(super) fn base_url(config: &KitConfig, headers: &HeaderMap) -> String {
     format!("{proto}://{host}")
 }
 
-async fn qr(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMap) -> AppResult<Response> {
-    let url = format!("{}/mit#{}", base_url(&spiele.kit.config, &headers), own(&spiele, &user)?);
-    let code = QrCode::new(url.as_bytes()).map_err(|e| anyhow::anyhow!("QR-Code: {e}"))?;
-    let image = code.render::<svg::Color>().min_dimensions(400, 400).dark_color(svg::Color("#111111")).light_color(svg::Color("#ffffff")).build();
+async fn qr(State(spiele): State<Spiele>, Own(code): Own, headers: HeaderMap) -> AppResult<Response> {
+    let url = format!("{}/mit#{}", base_url(&spiele.kit.config, &headers), code);
+    let qr = QrCode::new(url.as_bytes()).map_err(|e| anyhow::anyhow!("QR-Code: {e}"))?;
+    let image = qr.render::<svg::Color>().min_dimensions(400, 400).dark_color(svg::Color("#111111")).light_color(svg::Color("#ffffff")).build();
     Ok(([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "no-store")], image).into_response())
 }
 
-async fn live(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMap) -> Response {
+async fn live(State(spiele): State<Spiele>, own: Result<Own, AppError>, headers: HeaderMap) -> Response {
     let link = format!("{}/mit", base_url(&spiele.kit.config, &headers));
-    let code = spiele.code_of(user.id).unwrap_or_default();
+    // Ein beendetes Spiel ist kein Fehler: Der Bildschirm bekommt dann das Ereignis `weg`.
+    let code = own.map(|o| o.0).unwrap_or_default();
     let open = spiele.connect(&code, "");
     spiele.live(code, Some(open), move |g| Some(view(g, &link)))
 }
@@ -207,7 +288,7 @@ fn view(g: &Game, link: &str) -> Value {
         .iter()
         .map(|p| {
             json!({
-                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "team": p.team, "online": p.online > 0, "alcohol": p.alcohol,
+                "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score, "rank": g.rank(p), "gained": p.gained, "right": p.right, "team": p.team, "online": p.online > 0, "alcohol": g.drinks(p),
                 "ready": p.is_ready(),
             })
         })
@@ -216,7 +297,7 @@ fn view(g: &Game, link: &str) -> Value {
     let mut out = json!({
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
-        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "lang": g.lang, "written": (0..g.categories.len()).map(|i| g.written(i)).sum::<usize>(), "stock": g.stock.iter().map(|s| json!({ "id": s.id, "count": s.questions.len() })).collect::<Vec<_>>(), "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
         "admin": g.remote.admin, "pressed": g.remote.pressed, "extra": g.remote.extra, "deal": g.remote.deal,
     });
     if g.phase == Phase::Lobby {
@@ -291,7 +372,7 @@ fn view(g: &Game, link: &str) -> Value {
         out["glasses"] = glasses(g);
     }
     if let Some(v) = g.victim().filter(|_| g.phase == Phase::Strafe) {
-        out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": v.alcohol, "choice": g.choice, "failed": g.failed, "passed_by": g.passed_by.and_then(|id| g.player(id)).map(|p| &p.name) });
+        out["victim"] = json!({ "id": v.id, "name": v.name, "alcohol": g.drinks(v), "choice": g.choice, "failed": g.failed, "passed_by": g.passed_by.and_then(|id| g.player(id)).map(|p| &p.name) });
         if g.is_voting() {
             let yes = g.votes.iter().filter(|v| v.1).count();
             out["votes"] = json!({ "yes": yes, "no": g.votes.len() - yes, "verdict": g.verdict() });

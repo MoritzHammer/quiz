@@ -4,6 +4,9 @@ use bauhaus_kit::{AppError, AppResult};
 
 use super::{shuffle, text, Dare, Draft, Game, Number, Penalty, Phase, Player, Question, Task, MAX_NUMBER};
 
+/// Autor, Name und was er geschrieben hat, je mit Kategorie.
+type Source<'a> = (u32, &'a str, Vec<(usize, &'a Draft)>);
+
 impl Game {
     /// Gibt einem Spieler so viele Aufträge, wie eingestellt sind: verschiedene Kategorien, zuerst die, zu denen es bisher am
     /// wenigsten Fragen gibt. Was schon geschrieben ist, bleibt.
@@ -96,17 +99,24 @@ impl Game {
     /// Sammelt ein, was fertig ist, nach Kategorien geordnet und darin gemischt.
     pub(super) fn collect(&mut self) -> AppResult<()> {
         let mut questions = Vec::new();
-        for p in &self.players {
-            let mut written: Vec<&Task> = p.tasks.iter().filter(|t| t.question.is_some()).collect();
+        // Gespeicherte Fragen zählen je Autor von früher. Sitzt jemand mit diesem Namen in der Runde, setzt er dabei aus.
+        let mut sources: Vec<Source> = self.players.iter().map(|p| (p.id, p.name.as_str(), p.tasks.iter().filter_map(|t| Some((t.category, t.question.as_ref()?))).collect())).collect();
+        for s in self.stocked() {
+            let category = self.categories.iter().position(|c| c.title == s.category.title).unwrap_or(0);
+            match sources.iter_mut().find(|(_, name, _)| name.to_lowercase() == s.author.to_lowercase()) {
+                Some((_, _, written)) => written.push((category, &s.draft)),
+                None => sources.push((0, &s.author, vec![(category, &s.draft)])),
+            }
+        }
+        for (author, name, mut written) in sources {
             shuffle(&mut written);
-            for (turn, t) in written.into_iter().enumerate() {
-                let Some(d) = &t.question else { continue };
+            for (turn, (category, d)) in written.into_iter().enumerate() {
                 // Die meisten schreiben die richtige Antwort zuerst hin.
                 let mut order: Vec<usize> = (0..d.options.len()).collect();
                 shuffle(&mut order);
                 let place = |old: &usize| order.iter().position(|i| i == old).unwrap_or(0);
                 questions.push((turn, Question {
-                    category: t.category, author: p.id, author_name: p.name.clone(), title: d.title.clone(), image: d.image.clone(), number: d.number.clone(), poll: d.poll, elected: Vec::new(),
+                    category, author, author_name: name.into(), title: d.title.clone(), image: d.image.clone(), number: d.number.clone(), poll: d.poll, elected: Vec::new(),
                     options: order.iter().map(|i| d.options[*i].clone()).collect(),
                     correct: place(&d.correct),
                     also: d.also.iter().map(place).collect(),
@@ -131,6 +141,11 @@ impl Game {
                 if !text.is_empty() {
                     self.dares.push(Dare { kind, text: text.clone(), by: Some(p.id), used: 0 });
                 }
+            }
+        }
+        for s in &self.stock {
+            for (kind, texts) in [(Penalty::Wahrheit, &s.truths), (Penalty::Pflicht, &s.dares)] {
+                self.dares.extend(texts.iter().map(|text| Dare { kind, text: text.clone(), by: None, used: 0 }));
             }
         }
         self.questions = questions;

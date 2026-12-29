@@ -1,7 +1,8 @@
 // Das Admin-Handy lässt jemanden trinken: steht kurz über allem, damit es niemand überhört.
-import { $, html, render } from '/kit/js/dom.js';
+import { $, render } from '/kit/js/dom.js';
 import { picture } from '/mit/avatar.js';
-import { sipsText } from './regeln.js';
+import { html, t } from '/mit/sprache.js';
+import { sipsText } from '/mit/worte.js';
 import { play } from './ton.js';
 
 const SHOW_MS = 6000;
@@ -26,9 +27,9 @@ export function dealer(host) {
     if (!first) return;
     const el = Object.assign(document.createElement('div'), { className: 'deal' });
     el.setAttribute('role', 'status');
-    render(el, html`<p class="stage-lead">${deal.by} bestimmt</p><span class="stage-face">${picture(first.player)}</span>
-      <p class="stage-huge">${first.player.name}${first.sips ? ` trinkt ${sipsText(first.sips)}` : ''}</p>${first.task ? html`<p class="stage-lead">${first.task}</p>` : ''}
-      ${rest.map((g) => html`<p class="stage-lead">${g.player.name}${g.sips ? ' trinkt mit' : `: ${g.task}`}</p>`)}`);
+    render(el, html`<p class="stage-lead">${t`${deal.by} bestimmt`}</p><span class="stage-face">${picture(first.player)}</span>
+      <p class="stage-huge">${first.sips ? t`${first.player.name} trinkt ${sipsText(first.sips)}` : first.player.name}</p>${first.task ? html`<p class="stage-lead">${first.task}</p>` : ''}
+      ${rest.map((g) => html`<p class="stage-lead">${g.sips ? t`${g.player.name} trinkt mit` : `${g.player.name}: ${g.task}`}</p>`)}`);
     host.append(el);
     play('drum');
     timer = setTimeout(hide, SHOW_MS);

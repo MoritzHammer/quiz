@@ -180,7 +180,7 @@ impl Game {
         let sips = self.rules.sips;
         let mut glasses = Vec::new();
         for id in [Some(to), self.mate(to)].into_iter().flatten() {
-            if self.player(id).is_some_and(|p| p.alcohol) {
+            if self.player(id).is_some_and(|p| self.drinks(p)) {
                 if let Some(p) = self.player_mut(id) {
                     p.sips += sips;
                 }

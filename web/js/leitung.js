@@ -4,18 +4,26 @@ import { $, html, render } from '/kit/js/dom.js';
 import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
 import { chip } from '/mit/avatar.js';
 import { quizName } from '/mit/name.js';
-import { duration, played, rulesList, sipsText } from './regeln.js';
+import { here } from '/mit/platz.js';
+import { sipsText } from '/mit/worte.js';
+import { duration, played, rulesList } from './regeln.js';
+import { openLook } from './aussehen.js';
+import { openCountdown } from './countdown.js';
+import { openSets } from './saetze.js';
 import { isLoud, setLoud } from './ton.js';
+import { t } from '/mit/sprache.js';
 
 const sips = [1, 2, 3, 4, 5].map((n) => [n, sipsText(n)]);
 const attempt = async (work) => { try { await work(); return true; } catch (err) { toast(err.message, { kind: 'error' }); return false; } };
 
-export function openMenu(state) {
+export function openMenu(current) {
+  const state = current();
   const full = document.fullscreenElement;
   const items = [
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
     !state.paused && state.phase !== 'ende' && ['pause', 'Pause'],
     state.phase !== 'ende' && ['name', 'Name ändern'],
+    state.phase !== 'ende' && ['look', 'Farbe und Logo'],
     state.phase === 'lobby' && ['categories', 'Kategorien aussuchen'],
     state.phase === 'lobby' && ['rules', 'Einstellungen'],
     ['sound', isLoud() ? 'Ton aus' : 'Ton an'],
@@ -23,8 +31,11 @@ export function openMenu(state) {
     ['explain', 'Regeln'],
     ['players', 'Mitspieler'],
     state.players.length && ['admin', 'Admin-Handy festlegen'],
-    !state.paused && state.rules.midnight && ['trial', 'Countdown an Silvester ausprobieren'],
+    !state.paused && state.rules.midnight && state.midnight && ['trial', 'Countdown ausprobieren'],
+    state.phase !== 'ende' && ['countdown', 'Countdown einstellen'],
     ['cards', 'Karten bearbeiten'],
+    ['sets', 'Gespeicherte Fragen'],
+    ['all', 'Alle Quizze'],
   ].filter(Boolean);
   const modal = openModal({
     title: 'Menü', size: 'small',
@@ -33,19 +44,23 @@ export function openMenu(state) {
   });
   const actions = {
     full: () => attempt(() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen())),
-    pause: () => attempt(() => api.post('/api/spiel/pause', { on: true })),
-    trial: () => attempt(() => api.post('/api/spiel/pause', { on: true, trial: true })),
+    pause: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true })),
+    trial: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true, trial: true })),
     name: () => openName(state),
+    look: () => openLook(state, attempt),
+    sets: () => attempt(() => openSets(current, attempt)),
+    countdown: () => openCountdown(state, attempt),
     rules: () => openRules(state),
-    categories: () => attempt(async () => pickCategories(await selectable(state.categories), 'Speichern', (titles) => api.put('/api/spiel/kategorien', { categories: titles }))),
+    categories: () => attempt(async () => pickCategories(await selectable(state), 'Speichern', (titles) => api.put(here('/api/spiel/kategorien'), { categories: titles }))),
     sound: () => setLoud(!isLoud()),
     link: () => share(`${state.link}#${state.code}`, invitation(state)),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
     admin: () => openAdmin(state),
     cards: () => { location.hash = '#/karten'; },
+    all: () => { location.hash = '#/?alle=1'; },
     end: async () => {
-      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del('/api/spiel'));
+      if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg. Willst du die Fragen behalten, speichere sie vorher im Menü unter „Gespeicherte Fragen“.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del(here('/api/spiel')));
     },
   };
   modal.el.addEventListener('click', (e) => {
@@ -57,8 +72,8 @@ export function openMenu(state) {
 }
 
 function invitation({ name, rules }) {
-  const quiz = name ? `„${name}“` : '';
-  return rules.early ? `Schreib schon mal deine Fragen für ${quiz || 'unser Quiz'}.` : `Spiel mit bei ${quiz || 'unserem Quiz'}.`;
+  if (rules.early) return name ? t`Schreib schon mal deine Fragen für „${name}“.` : t('Schreib schon mal deine Fragen für unser Quiz.');
+  return name ? t`Spiel mit bei „${name}“.` : t('Spiel mit bei unserem Quiz.');
 }
 
 function openName({ name }) {
@@ -69,7 +84,7 @@ function openName({ name }) {
   });
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (await attempt(() => api.put('/api/spiel/name', { name: $('#new-name', modal.el).value }))) modal.close();
+    if (await attempt(() => api.put(here('/api/spiel/name'), { name: $('#new-name', modal.el).value }))) modal.close();
   });
 }
 
@@ -99,6 +114,7 @@ export async function recapList(host, signal) {
 }
 
 const switches = [
+  ['dry', 'Ohne Trinken: Alle bekommen kleine Aufgaben statt Schlucken'],
   ['early', 'Fragen schon vor dem Abend schreiben: Wer den Link öffnet, legt gleich los'],
   ['vote', 'Die Gruppe urteilt, ob eine Strafe geschafft ist'],
   ['joker', 'Joker: Jeder darf einmal seine Strafe weitergeben'],
@@ -113,12 +129,12 @@ const switches = [
   ['reactions', 'Emojis vom Handy fliegen über den großen Bildschirm'],
   ['proofs', 'Beweisfotos bei Pflicht, am Ende eine Diashow'],
   ['admin_moves', 'Admin-Handy: wandert nach jeder Kategorie zum Nächsten'],
-  ['midnight', 'Countdown an Silvester, drei Minuten vor Mitternacht'],
 ];
 
 /** Kategorien des offenen Spiels und Karten, die seitdem dazugekommen sind. Gelöschte Karten fallen weg, wenn sie niemand braucht. */
-async function selectable(current) {
-  const cards = (await api.get('/api/karten')).filter((c) => c.kind === 'kategorie');
+async function selectable({ categories: current, occasion, lang }) {
+  const { categories, occasions } = await api.get(`/api/auswahl?lang=${lang}`);
+  const cards = [...categories, ...occasions.find((o) => o.key === occasion)?.own ?? []];
   const has = (all, { title }) => all.some((c) => c.title === title);
   return [...current.filter((c) => c.chosen || c.written || has(cards, c)), ...cards.filter((c) => !has(current, c)).map((c) => ({ ...c, chosen: false }))];
 }
@@ -150,7 +166,7 @@ function openRules(state) {
   const { rules, players } = state;
   const fields = [
     ['seconds', 'Timer je Frage', [10, 15, 20, 30, 45, 60].map((n) => [n, `${n} Sekunden`])],
-    ['per_player', 'Fragen, die jeder schreibt', [1, 2, 3, 4, 5].map((n) => [n, String(n)])],
+    ['per_player', 'Fragen, die jeder schreibt', [...(state.stock.length ? [[0, 'Keine, nur die gespeicherten']] : []), ...[1, 2, 3, 4, 5].map((n) => [n, String(n)])]],
     ['questions', 'Fragen, die gespielt werden', [[0, 'Alle'], ...[10, 15, 20, 30, 40, 60].map((n) => [n, `Höchstens ${n}, von jedem gleich viele`])]],
     ['losers', 'Wahrheit oder Pflicht je Frage', [[0, 'Niemand'], ...[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? '1 Person, die falsch lag' : `${n} Personen, die falsch lagen`]), [20, 'Alle, die falsch lagen']]],
     ['rest_sips', 'Alle anderen, die falsch lagen, trinken', [[0, 'Nichts'], ...sips]],
@@ -170,8 +186,8 @@ function openRules(state) {
   const el = (key) => $(`#rule-${key}`, modal.el);
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries([['rounds', rules.rounds], ...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
-    if (await attempt(() => api.put('/api/spiel/regeln', body))) modal.close();
+    const body = Object.fromEntries([['rounds', rules.rounds], ['midnight', rules.midnight], ...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
+    if (await attempt(() => api.put(here('/api/spiel/regeln'), body))) modal.close();
   });
 }
 
@@ -206,7 +222,7 @@ function openPlayers({ players }) {
     const player = players.find((p) => p.id === Number(free ?? kick));
     if (!player) return;
     if (kick && !await confirmDialog({ title: 'Mitspieler entfernen?', message: `${player.name} verliert alle Punkte und müsste neu beitreten.`, confirmLabel: 'Entfernen', danger: true })) return;
-    const done = await attempt(() => (kick ? api.del(`/api/spiel/spieler/${player.id}`) : api.post(`/api/spiel/spieler/${player.id}/frei`)));
+    const done = await attempt(() => (kick ? api.del(here(`/api/spiel/spieler/${player.id}`)) : api.post(here(`/api/spiel/spieler/${player.id}/frei`))));
     if (!done) return;
     modal.close();
     if (free) toast(`Der Platz von ${player.name} ist frei. Einfach den QR-Code scannen.`);

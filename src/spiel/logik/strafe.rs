@@ -36,7 +36,7 @@ impl Game {
     fn set_choice(&mut self, kind: Penalty) {
         let victim = self.victims.first().copied().unwrap_or_default();
         let text = match kind {
-            Penalty::Trinken if self.victim().is_none_or(|p| p.alcohol) => String::new(),
+            Penalty::Trinken if self.victim().is_none_or(|p| self.drinks(p)) => String::new(),
             Penalty::Trinken => self.draw(Penalty::Ersatz, victim),
             _ => self.draw(kind, victim),
         };
@@ -130,6 +130,7 @@ impl Game {
         let (choice, sips) = (self.choice.take(), self.sips());
         let courage = COURAGE * self.sip_factor();
         let victim = self.victims.first().copied().unwrap_or_default();
+        let dry = self.rules.dry;
         if choice.as_ref().is_some_and(|c| c.kind == Penalty::Trinken) {
             self.drag_along(victim, sips);
         }
@@ -137,7 +138,7 @@ impl Game {
             if choice.kind != Penalty::Trinken {
                 p.score += courage;
                 p.brave += 1;
-            } else if p.alcohol {
+            } else if p.alcohol && !dry {
                 p.sips += sips;
             }
         }

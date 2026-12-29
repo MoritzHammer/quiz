@@ -3,7 +3,7 @@
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
-use super::{random, shuffle, Game, Penalty, Phase, Player, READING_MS};
+use super::{random, shuffle, Game, Lang, Penalty, Phase, Player, READING_MS};
 
 const DUEL_MS: i64 = 8_000;
 /// So lange dürfen die letzten Tipper noch unterwegs sein.
@@ -13,6 +13,15 @@ const TAPS_PER_SECOND: i64 = 20;
 pub const DUEL_POINTS: u32 = 300;
 const RULE_MS: i64 = 10 * 60 * 1000;
 
+/// Regeln, die auch ohne Trinken etwas taugen.
+const DRY_RULES: [&str; 6] = [
+    "Niemand sagt „ja“ oder „nein“.",
+    "Niemand nennt jemanden beim Namen.",
+    "Gegessen und getrunken wird nur mit der linken Hand.",
+    "Alle sprechen sich mit „Sie“ an.",
+    "Wer aufsteht, verbeugt sich vor der Runde.",
+    "Jeder Satz endet mit „meine Damen und Herren“.",
+];
 const NEW_RULES: [&str; 10] = [
     "Niemand sagt „ja“ oder „nein“.",
     "Niemand nennt jemanden beim Namen.",
@@ -24,6 +33,27 @@ const NEW_RULES: [&str; 10] = [
     "Wer lacht, während jemand eine Strafe macht, trinkt mit.",
     "Alle sprechen sich mit „Sie“ an.",
     "Wer zuletzt aufsteht, wenn jemand „Prost“ ruft, trinkt.",
+];
+
+const DRY_RULES_EN: [&str; 6] = [
+    "Nobody says “yes” or “no”.",
+    "Nobody calls anyone by their name.",
+    "Eating and drinking with your left hand only.",
+    "Everyone speaks like royalty.",
+    "Whoever stands up takes a bow.",
+    "Every sentence ends with “ladies and gentlemen”.",
+];
+const NEW_RULES_EN: [&str; 10] = [
+    "Nobody says “yes” or “no”.",
+    "Nobody calls anyone by their name.",
+    "Drinking with your left hand only.",
+    "Whoever swears takes a sip.",
+    "Whoever looks at their phone when there is no question on drinks.",
+    "Clink glasses before every sip.",
+    "Whoever says “drink” drinks.",
+    "Whoever laughs while someone takes their penalty drinks too.",
+    "Everyone speaks like royalty.",
+    "Whoever is last to stand up when someone shouts “cheers” drinks.",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +98,9 @@ impl Game {
             self.duel = online.into_iter().take(2).map(|id| Duelist { id, taps: 0 }).collect();
             self.phase = Phase::Duell;
         } else {
-            let event = [Event::Runde, Event::Regel, Event::Doppelt][random(3)];
+            // Eine Runde für alle gibt es nur, wo getrunken wird.
+            let events = [Event::Regel, Event::Doppelt, Event::Runde];
+            let event = events[random(if self.rules.dry { 2 } else { 3 })];
             self.happen(event, now);
         }
         true
@@ -81,7 +113,10 @@ impl Game {
                     p.sips += 1;
                 }
             }
-            Event::Regel => self.house_rule = Some(HouseRule { text: NEW_RULES[random(NEW_RULES.len())].into(), until: now + RULE_MS }),
+            Event::Regel => {
+                let pool: &[&str] = match (self.lang, self.rules.dry) { (Lang::De, true) => &DRY_RULES, (Lang::De, false) => &NEW_RULES, (Lang::En, true) => &DRY_RULES_EN, (Lang::En, false) => &NEW_RULES_EN };
+                self.house_rule = Some(HouseRule { text: pool[random(pool.len())].into(), until: now + RULE_MS });
+            }
             Event::Doppelt => self.doubled = true,
         }
         self.event = Some(event);
@@ -138,7 +173,7 @@ impl Game {
 
     /// Füllt ein Glas, ohne Alkohol gibt es eine kleine Aufgabe. Doppelt trinkt niemand, es zählt das größere.
     pub(super) fn fill(&mut self, id: u32, sips: u32) {
-        let Some(alcohol) = self.player(id).map(|p| p.alcohol) else { return };
+        let Some(alcohol) = self.player(id).map(|p| self.drinks(p)) else { return };
         if sips == 0 {
             return;
         }
@@ -151,6 +186,11 @@ impl Game {
                 p.sips_now = p.sips_now.max(sips);
             }
         }
+    }
+
+    /// Trinkt diese Person, oder macht sie stattdessen kleine Aufgaben?
+    pub fn drinks(&self, p: &Player) -> bool {
+        p.alcohol && !self.rules.dry
     }
 
     pub(super) fn clear_glasses(&mut self) {

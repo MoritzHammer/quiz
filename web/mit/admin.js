@@ -1,9 +1,12 @@
 // Admin-Handy: Wer es hat, steuert das Spiel von seinem Platz aus, wie mit einer Fernbedienung.
 import { api } from '/kit/js/api.js';
-import { $, html, render } from '/kit/js/dom.js';
-import { confirmDialog, openModal, toast } from '/kit/js/ui.js';
+import { $, render } from '/kit/js/dom.js';
+import { toast } from '/kit/js/ui.js';
 import { chip } from './avatar.js';
 import { serverNow } from './live.js';
+import { here } from './platz.js';
+import { confirmDialog, html, openModal, t } from './sprache.js';
+import { either } from './worte.js';
 
 /** So lange ist der Knopf nach jedem Wechsel gesperrt, sonst trifft ein doppelter Druck schon das Nächste. */
 const LOCK_MS = 900;
@@ -18,10 +21,10 @@ function label(s) {
 
 /** Was sich nicht zurücknehmen lässt, fragt vorher nach. */
 function ask(s) {
-  if (s.paused) return s.paused.until > serverNow() && !s.paused.trial ? { title: 'Countdown abbrechen?', message: 'Dann zählt das Spiel nicht noch einmal herunter.', confirmLabel: 'Weiterspielen' } : null;
+  if (s.paused) return s.paused.until > serverNow() && !s.paused.trial ? { title: t('Countdown abbrechen?'), message: t('Dann zählt das Spiel nicht noch einmal herunter.'), confirmLabel: t('Weiterspielen') } : null;
   const open = (s.writers ?? []).filter((w) => !w.ready).map((w) => w.name);
-  if (s.phase === 'lobby') return { title: 'Spiel jetzt starten?', message: 'Das gilt für alle. Danach stehen Kategorien und Einstellungen fest.', confirmLabel: 'Jetzt starten' };
-  if (s.phase === 'schreiben' && open.length) return { title: 'Schon starten?', message: `Noch nicht fertig: ${open.join(', ')}. Was gespeichert ist, kommt vor, der Rest fehlt.`, confirmLabel: 'Trotzdem starten' };
+  if (s.phase === 'lobby') return { title: t('Spiel jetzt starten?'), message: t('Das gilt für alle. Danach stehen Kategorien und Einstellungen fest.'), confirmLabel: t('Jetzt starten') };
+  if (s.phase === 'schreiben' && open.length) return { title: t('Schon starten?'), message: t`Noch nicht fertig: ${open.join(', ')}. Was gespeichert ist, kommt vor, der Rest fehlt.`, confirmLabel: t('Trotzdem starten') };
   return null;
 }
 
@@ -34,7 +37,7 @@ function actions(s) {
     !s.paused && !['lobby', 'ende'].includes(s.phase) && ['pause', 'Pause'],
     !s.paused && ['frage', 'wette'].includes(s.phase) && ['zeit', '10 Sekunden mehr Zeit'],
     !s.paused && skip && ['ueberspringen', skip],
-    s.admin.deal && ['trinken', 'Jemanden trinken lassen'],
+    s.admin.deal && ['trinken', either('Jemanden trinken lassen', 'Jemandem eine Aufgabe geben')],
     !early && ['spickzettel', 'Spickzettel zeigen'],
     s.admin.players.length && ['abgeben', 'Admin-Handy abgeben'],
   ].filter(Boolean);
@@ -53,7 +56,7 @@ export function adminBar(el, send) {
     clearTimeout(locked);
     locked = setTimeout(() => { btn.disabled = false; }, LOCK_MS);
   };
-  const tell = (step, tun, more = {}) => send(null, () => api.post('/mit/api/admin', { step, tun, ...more }));
+  const tell = (step, tun, more = {}) => send(null, () => api.post(here('/mit/api/admin'), { step, tun, ...more }));
 
   btn.addEventListener('click', async () => {
     const { step, paused } = state;
@@ -75,36 +78,36 @@ export function adminBar(el, send) {
       if (!to) return;
       modal.close();
       // Inzwischen kann es weitergegangen sein, gemeint ist trotzdem jetzt.
-      if (await use(to)) toast('Erledigt.');
+      if (await use(to)) toast(t('Erledigt.'));
     });
   };
 
   const cheat = async () => {
     let sheet = null;
-    if (!await send(null, async () => { sheet = await api.get('/mit/api/spickzettel'); })) return;
+    if (!await send(null, async () => { sheet = await api.get(here('/mit/api/spickzettel')); })) return;
     const { next, left, victims } = sheet;
-    const kind = next && [next.poll && 'Abstimmung', next.estimate && 'Schätzfrage', next.photo && 'mit Foto'].filter(Boolean).join(', ');
+    const kind = next && [next.poll && t('Abstimmung'), next.estimate && t('Schätzfrage'), next.photo && t('mit Foto')].filter(Boolean).join(', ');
     openModal({
-      title: 'Spickzettel', size: 'small',
+      title: t('Spickzettel'), size: 'small',
       body: html`<div class="stack">${victims.length ? html`<p class="body-copy">Noch eine Strafe vor sich: <strong>${victims.join(', ')}</strong></p>` : ''}
-        ${next ? html`<div class="stack stack--tight"><p class="meta-label">Nächste Frage, ${next.category}</p><p class="dare-text">${next.title}</p><p class="body-copy">Von ${next.author}${kind ? `, ${kind}` : ''}</p></div>
-          <p class="hint">${left === 1 ? 'Das ist die letzte Frage.' : `Mit dieser kommen noch ${left} Fragen.`} Fotos zu Schlagzeilen und Überraschungen bleiben geheim.</p>` : html`<p class="body-copy">Es kommt keine Frage mehr.</p>`}</div>`,
+        ${next ? html`<div class="stack stack--tight"><p class="meta-label">${t`Nächste Frage, ${next.category}`}</p><p class="dare-text">${next.title}</p><p class="body-copy">${t`Von ${next.author}`}${kind ? `, ${kind}` : ''}</p></div>
+          <p class="hint">${left === 1 ? t('Das ist die letzte Frage.') : t`Mit dieser kommen noch ${left} Fragen.`} Fotos zu Schlagzeilen und Überraschungen bleiben geheim.</p>` : html`<p class="body-copy">Es kommt keine Frage mehr.</p>`}</div>`,
     });
   };
 
   const run = {
     pause: () => tell(state.step, 'pause'),
     zeit: () => tell(state.step, 'zeit'),
-    trinken: () => choose('Wer soll trinken?', 'Das geht einmal je Kategorie. Es steht gleich groß auf dem Bildschirm. Wer ohne Alkohol spielt, bekommt eine kleine Aufgabe.', (to) => tell(state.step, 'trinken', { to })),
+    trinken: () => choose(either('Wer soll trinken?', 'Wer bekommt die Aufgabe?'), either('Das geht einmal je Kategorie. Es steht gleich groß auf dem Bildschirm. Wer ohne Alkohol spielt, bekommt eine kleine Aufgabe.', 'Das geht einmal je Kategorie. Es steht gleich groß auf dem Bildschirm.'), (to) => tell(state.step, 'trinken', { to })),
     spickzettel: cheat,
-    abgeben: () => choose('Wer bekommt das Admin-Handy?', 'Du spielst normal weiter, nur die Knöpfe hat dann jemand anderes.', (to) => tell(state.step, 'abgeben', { to })),
+    abgeben: () => choose(t('Wer bekommt das Admin-Handy?'), t('Du spielst normal weiter, nur die Knöpfe hat dann jemand anderes.'), (to) => tell(state.step, 'abgeben', { to })),
   };
 
   $('[data-remote]', el).addEventListener('click', () => {
     const { step } = state;
     const modal = openModal({
-      title: 'Admin-Menü', size: 'small',
-      body: html`<ul class="list">${actions(state).map(([key, text]) => html`<li><button type="button" class="list-row" data-tun="${key}"><span class="grow list-row-title">${text}</span></button></li>`)}</ul>`,
+      title: t('Admin-Menü'), size: 'small',
+      body: html`<ul class="list">${actions(state).map(([key, text]) => html`<li><button type="button" class="list-row" data-tun="${key}"><span class="grow list-row-title">${t(text)}</span></button></li>`)}</ul>`,
     });
     modal.el.addEventListener('click', (e) => {
       const key = e.target.closest('[data-tun]')?.dataset.tun;
@@ -118,10 +121,12 @@ export function adminBar(el, send) {
   return (s, hidden, busy) => {
     state = s;
     el.hidden = !s.admin || hidden || s.phase === 'ende';
-    if (was === false && s.admin) toast('Du hast jetzt das Admin-Handy. Mit den Knöpfen unten steuerst du das Spiel für alle.');
+    if (was === false && s.admin) toast(t('Du hast jetzt das Admin-Handy. Mit den Knöpfen unten steuerst du das Spiel für alle.'));
     was = Boolean(s.admin);
     btn.hidden = busy;
-    btn.textContent = label(s);
+    btn.textContent = t(label(s));
+    // Beim Laden stand die Sprache des Quiz noch nicht fest.
+    $('[data-remote]', el).textContent = t('Admin-Menü');
     const now = `${s.step}|${Boolean(s.paused)}`;
     if (now !== shown) lock();
     shown = now;

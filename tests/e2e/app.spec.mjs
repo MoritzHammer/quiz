@@ -355,7 +355,7 @@ designTests(test, expect, ['#/', '#/karten', '#/karten?art=pflicht', '#/suche', 
 test('Kurz vor Mitternacht hält das Spiel an und zählt herunter', async ({ page }) => {
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');
-  expect((await page.request.post('/api/spiel', { data: { midnight: Date.now() + 6000 } })).status()).toBe(204);
+  expect((await page.request.post('/api/spiel', { data: { midnight: Date.now() + 6000 } })).ok()).toBe(true);
   await page.goto('/#/');
   await expect(page.getByRole('timer')).toHaveText(/^[1-6]$/);
   await expect(page.getByText('Frohes neues Jahr!')).toBeVisible({ timeout: 10_000 });
@@ -638,6 +638,8 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
     expect((await phone.request.post('/mit/api/frage', { data: { slot: 0, title: 'Wer?', options: ['1', '2', '3', '4'], correct: 0 } })).status()).toBe(204);
     expect((await phone.request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Tanz einmal um den Tisch' } })).status()).toBe(204);
   }
+  // Sonst fragt der Bildschirm nach, ob schon gestartet werden soll.
+  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
   await next('Spielphase starten');
   const show = page.getByText('Beweisfotos', { exact: true });
   // Ohne den Timer: Der läuft von selbst weiter und sähe sonst aus wie die nächste Ansicht.
@@ -656,7 +658,7 @@ test('Teams, ein Beweisfoto und die Diashow', async ({ page, browser, baseURL })
       photo = true;
     }
     if (!table && await page.locator('.team-table').count()) {
-      await expect(page.getByRole('heading', { name: / trinkt 1 Schluck$|^Kein Team trinkt$/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: / (trinkt|trinken) einen Schluck$|^Kein Team trinkt$/ })).toBeVisible();
       await check(page, 'Teamstand'); await check(phones[0], 'Rangliste am Handy');
       table = true;
     }
@@ -757,6 +759,51 @@ test('Jedes Quiz hat seinen Namen, am Bildschirm und am Handy', async ({ page, b
   await page.goto('/#/karten');
   await page.reload();
   await expect(mark).toHaveText(long);
+  expect(errors).toEqual([]);
+  await page.request.delete('/api/spiel');
+});
+
+test('Zwei Quizze gleichzeitig, ein Handy sitzt in beiden', async ({ page, browser, baseURL }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  const codes = [];
+  for (const name of ['Party', 'Probe']) {
+    const { code } = await (await page.request.post('/api/spiel', { data: { name } })).json();
+    await page.request.put(`/api/spiel/regeln?code=${code}`, { data: { headlines: false, per_player: 1, rounds: 1, early: true } });
+    codes.push(code);
+  }
+  await page.goto('/#/');
+  await expect(page.getByRole('heading', { name: 'Deine Quizze' })).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('link', { name: /Party/ }).click();
+  await expect(page.locator('.stage-code')).toHaveText(codes[0]);
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, codes[0], 'Dora', errors);
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await ownQuestion(phone);
+  await phone.getByLabel('Deine Frage').fill('Entwurf für die Party');
+  await expect(page.getByText('1 dabei, 0 mit dem Schreiben fertig')).toBeVisible();
+  // Anderer QR-Code, anderes Quiz. Der Platz und der Entwurf im ersten bleiben.
+  await phone.goto(`/mit#${codes[1]}`);
+  await expect(phone.locator('.wordmark')).toHaveText('Probe');
+  await phone.getByLabel('Dein Name').fill('Test');
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await writeAll(phone, 'Test', 1);
+  await phone.goto(`/mit#${codes[0]}`);
+  await expect(phone.locator('.wordmark')).toHaveText('Party');
+  await expect(phone.getByLabel('Deine Frage')).toHaveValue('Entwurf für die Party');
+  // Die Probe beenden, die Party läuft weiter.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Alle Quizze' }).click();
+  await page.getByRole('link', { name: /Probe.*1 dabei, 1 mit dem Schreiben fertig/ }).click();
+  await expect(page.locator('.stage-code')).toHaveText(codes[1]);
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Spiel beenden' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Spiel beenden' }).click();
+  await expect(page.getByRole('link', { name: /Party/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Probe/ })).toHaveCount(0);
+  await page.goto('/#/');
+  await expect(page.locator('.stage-code')).toHaveText(codes[0]);
   expect(errors).toEqual([]);
   await page.request.delete('/api/spiel');
 });
@@ -872,6 +919,56 @@ test('Schlagzeilen: Foto hochladen, zwischen den Fragen Daumen hoch oder runter'
   for (const phone of phones) await phone.context().close();
 });
 
+test('Ohne Trinken und ein Countdown zu einem eigenen Moment', async ({ page, browser, baseURL }) => {
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  const menu = async (name) => {
+    await page.getByRole('button', { name: 'Menü' }).click();
+    await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+  };
+  await menu('Einstellungen');
+  await page.getByLabel(/^Ohne Trinken/).check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await menu('Countdown einstellen');
+  await page.getByLabel('Wann').selectOption('eigen');
+  const at = new Date(Date.now() + 2 * 60_000);
+  await page.getByLabel('Tag und Uhrzeit').fill(new Date(at - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+  await page.getByLabel('Was dann groß da steht').fill('Alles Gute, Oma!');
+  expect(await designProblems(page)).toEqual([]);
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, code, 'Dora', errors);
+  // Kein Wort vom Trinken, weder beim Beitreten noch in den Regeln.
+  await expect(phone.getByText('Mit Alkohol')).toBeHidden();
+  await phone.locator('[data-help]').click();
+  await expect(phone.getByRole('dialog')).not.toContainText(/trink|Alkohol/i);
+  await phone.getByRole('button', { name: 'Alles klar' }).click();
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await expect(phone.getByRole('heading', { name: 'Du bist dabei, Dora' })).toBeVisible();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  // Weniger als drei Minuten vorher geht es sofort los.
+  await expect(page.locator('[data-clock]')).toHaveText(/^(1:\d\d|\d\d)$/);
+  await expect(phone.locator('[data-clock]')).toBeVisible();
+  await page.getByRole('button', { name: 'Weiterspielen' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Weiterspielen' }).click();
+  await menu('Regeln');
+  await expect(page.getByRole('dialog')).toContainText('kleine Aufgabe');
+  await expect(page.getByRole('dialog')).not.toContainText(/trink|Alkohol|Schluck/i);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await menu('Countdown einstellen');
+  await expect(page.getByLabel('Wann')).toHaveValue('aus');
+  await expect(page.getByLabel('Tag und Uhrzeit')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.request.delete('/api/spiel');
+  expect(errors).toEqual([]);
+  await phone.context().close();
+});
+
 test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, browser, baseURL }) => {
   test.setTimeout(60_000);
   const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
@@ -936,9 +1033,217 @@ test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, 
   await expect(page.locator('.stage-solution')).toBeVisible();
   expect(await fits()).toBeLessThanOrEqual(0);
   await page.screenshot({ path: test.info().outputPath('ergebnis.png') });
+  // Die Fragen lassen sich aufheben und in ein neues Quiz mitnehmen.
+  const sets = async () => {
+    await page.getByRole('button', { name: 'Menü' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Gespeicherte Fragen' }).click();
+  };
+  await sets();
+  await page.getByRole('button', { name: 'Fragen speichern (2)' }).click();
+  await expect(page.getByRole('dialog').locator('.list-row')).toContainText('2 Fragen');
+  expect(await designProblems(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: { name: 'Runde zwei' } });
+  await page.goto('/#/karten');
+  await page.goto('/#/');
+  await expect(page.locator('.stage .stage-crumb')).toHaveText('Runde zwei');
+  await sets();
+  await page.getByRole('button', { name: /dazunehmen$/ }).click();
+  await expect(page.getByRole('button', { name: /herausnehmen$/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByLabel('Fragen, die jeder schreibt').selectOption('0');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sets();
+  await page.getByRole('button', { name: /löschen$/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByRole('dialog').locator('.list-row')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.request.delete('/api/spiel');
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
+});
+
+test('Ein Anlass bringt eigene Kategorien und Einstellungen mit', async ({ page, browser, baseURL }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.goto('/#/');
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.getByLabel('Anlass').selectOption('familie');
+  await expect(page.getByText(/ohne Trinken und mit mehr Zeit/)).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker.getByLabel('Familienurlaub')).toBeChecked();
+  await expect(picker.getByLabel('Red Flags')).not.toBeChecked();
+  await picker.getByLabel('Familienrezepte').uncheck();
+  await picker.getByRole('button', { name: /^Spiel eröffnen/ }).click();
+  await expect(page.locator('.stage .stage-crumb')).toHaveText('Familienquiz');
+  // Eigene Farbe und eigenes Logo, auf dem Bildschirm und am Handy.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Farbe und Logo' }).click();
+  await page.getByLabel('Eigene Farbe').check();
+  await page.getByLabel('Farbe', { exact: true }).fill('#ffe14d');
+  await page.locator('#logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } }) });
+  await expect(page.getByAltText('Dein Logo')).toHaveJSProperty('complete', true);
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('.stage-logo')).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  const errors = [];
+  const phone = await joinPhone(browser, baseURL, await page.locator('.stage-code').innerText(), 'Oma', errors);
+  await expect(phone.locator('.site-header .logo img')).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Mitspielen' })).toHaveCSS('background-color', 'rgb(255, 225, 77)');
+  expect(await designProblems(phone)).toEqual([]);
+  await phone.screenshot({ path: test.info().outputPath('handy.png') });
+  await page.screenshot({ path: test.info().outputPath('lobby.png') });
+  await phone.context().close();
+  expect(errors).toEqual([]);
+  // Abgewähltes lässt sich später wieder dazunehmen.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  await page.getByRole('dialog').getByText(/^Mehr Kategorien/).click();
+  await page.getByRole('dialog').getByLabel('Familienrezepte').check();
+  await page.getByRole('dialog').getByRole('button', { name: /^Speichern/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.request.delete('/api/spiel');
+});
+
+
+/** Was auf der Seite zu lesen oder zu hören ist und nach Deutsch aussieht. */
+const german = (page) => page.evaluate(() => {
+  const heard = [...document.querySelectorAll('main *, .my-tools *, .modal *, .react-bar *')].flatMap((el) => ['aria-label', 'placeholder', 'title', 'alt'].map((a) => el.getAttribute(a) ?? ''));
+  return [...document.body.innerText.split('\n'), ...heard, document.title]
+    .filter((line) => /[äöüß„]|\b(und|der|das|du|ihr|ist|sind|nicht|ein|eine|einen|dein|deine|für|von|dran|bis|noch|oder|wer|alle|frage|punkte|weiter|trinkt|trinken|schluck|pflicht|wahrheit|strafe|foto|gleich|daumen|kategorie)\b/i.test(line));
+});
+
+test('Auf Englisch: ein ganzes Quiz ohne ein deutsches Wort', async ({ page, browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.goto('/#/');
+  await page.getByLabel('Sprache').selectOption('en');
+  await expect(page.getByLabel('Anlass').getByRole('option', { name: 'Birthday' })).toHaveCount(1);
+  await page.getByLabel('Anlass').selectOption({ label: 'Birthday' });
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Kategorien aussuchen' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Spiel eröffnen/ }).click();
+  await expect(page.locator('.stage-code')).toBeVisible();
+  const rules = { rounds: 2, per_player: 2, seconds: 10, losers: 1, surprises: 8, duels: true, events: true, bets: 2, partners: true, teams: 2, proofs: true, vote: true, joker: true, headlines: true, polls: true, estimates: true, finale: true, early: true };
+  expect((await page.request.put('/api/spiel/regeln', { data: rules })).status()).toBe(204);
+  expect(await german(page)).toEqual([]);
+
+  const code = await page.locator('.stage-code').innerText();
+  const errors = [];
+  const phones = [];
+  for (const name of ['Amy', 'Bob', 'Cat', 'Dan']) {
+    const context = await browser.newContext({ ...PHONE, locale: 'en-GB', baseURL });
+    const phone = await context.newPage();
+    phone.on('pageerror', (e) => errors.push(`${name}: ${e}`));
+    await phone.goto(`/mit#${code}`);
+    await expect(phone.getByRole('dialog', { name: 'How it works' })).toBeVisible();
+    expect(await german(phone)).toEqual([]);
+    await phone.getByRole('button', { name: 'Got it' }).click();
+    expect(await german(phone)).toEqual([]);
+    expect(await designProblems(phone)).toEqual([]);
+    await phone.getByLabel('Your name').fill(name);
+    await phone.getByRole('button', { name: 'Join in' }).click();
+    await expect(phone.getByText('Step 1 of 4')).toBeVisible();
+    phones.push(phone);
+  }
+  const [amy] = phones;
+  // Jeden Schritt des Schreibens einmal ansehen.
+  for (let i = 0; i < 4; i++) {
+    await amy.reload();
+    await expect(amy.getByText(`Step ${i + 1} of 4`)).toBeVisible();
+    expect(await german(amy)).toEqual([]);
+    expect(await designProblems(amy)).toEqual([]);
+    if (i < 2) {
+      const draft = i ? { title: 'How many plants does Bob own?', options: [], correct: 0, number: { value: 7, unit: 'plants' } } : { title: 'What did Amy lose?', options: ['Keys', 'Phone'], correct: 0, also: [1] };
+      expect((await amy.request.post(`/mit/api/frage?code=${code}`, { data: { slot: i, ...draft } })).status()).toBe(204);
+    } else if (i === 2) {
+      // Auch eine Meldung vom Server ist englisch.
+      await amy.getByLabel(/^Truth:/).fill('?');
+      await amy.getByLabel(/^Dare:/).fill(' ');
+      await amy.getByRole('button', { name: 'Save' }).click();
+      await expect(amy.getByText('The dare needs 1 to 160 characters.')).toBeVisible();
+      expect((await amy.request.post(`/mit/api/strafen?code=${code}`, { data: { truth: 'Who annoys you?', dare: 'Sing a song.' } })).status()).toBe(204);
+    } else {
+      const image = await amy.request.post(`/mit/api/foto?code=${code}`, { data: await page.screenshot({ type: 'jpeg' }), headers: { 'content-type': 'image/jpeg' } });
+      expect((await amy.request.post(`/mit/api/schlagzeile?code=${code}`, { data: { image: (await image.json()).image, text: 'No regrets.' } })).status()).toBe(204);
+    }
+  }
+  for (const [n, phone] of phones.slice(1).entries()) {
+    const drafts = [{ title: `Who would win a fight, ${n}?`, options: [], correct: 0, poll: true }, { title: `What is my motto, ${n}?`, options: ['Yes', 'No', 'Maybe'], correct: 1 }];
+    for (const [slot, draft] of drafts.entries()) expect((await phone.request.post(`/mit/api/frage?code=${code}`, { data: { slot, ...draft } })).status()).toBe(204);
+    expect((await phone.request.post(`/mit/api/strafen?code=${code}`, { data: { truth: `Truth ${n}`, dare: `Dare ${n}` } })).status()).toBe(204);
+  }
+  await amy.reload();
+  await expect(amy.getByRole('heading', { name: 'All done' })).toBeVisible();
+
+  // Bis zum Rückblick durchspielen und auf jedem Bildschirm jeden Schritt lesen.
+  const seen = new Set();
+  const found = new Set();
+  const read = async () => { for (const p of [page, ...phones]) for (const line of await german(p)) found.add(line); };
+  const next = page.locator('[data-next]');
+  expect((await page.request.put('/api/spiel/admin', { data: { id: 1 } })).status()).toBe(204);
+  const remote = amy.locator('[data-remote]');
+  await expect(remote).toHaveText('Admin menu');
+  const menus = new Set();
+  for (let i = 0; i < 250; i++) {
+    await read();
+    // Alles im Admin-Menü einmal ansehen, trinken muss dabei Bob.
+    if (await remote.isVisible()) {
+      await remote.click();
+      const dialog = amy.getByRole('dialog');
+      await read();
+      const items = await dialog.locator('[data-tun]').allInnerTexts();
+      const open = items.find((x) => !menus.has(x) && /cheat|drink|Hand over/i.test(x));
+      for (const x of items) menus.add(x);
+      if (open) { await dialog.getByRole('button', { name: open }).click(); await expect(dialog.locator('[data-tun]')).toHaveCount(0); await expect(dialog).toBeVisible(); await read(); }
+      if (/drink/i.test(open)) { await dialog.getByRole('button', { name: 'Bob' }).click(); await expect(page.locator('.deal')).toBeVisible(); await read(); await page.locator('.deal').click(); } else await amy.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+    const state = await page.evaluate(() => document.querySelector('.stage-body').innerText);
+    // Rangliste und Preise haben bewusst keine Hauptüberschrift, hier zählt, ob alles passt.
+    if (!seen.has(state)) for (const problem of (await designProblems(page)).filter((x) => !x.includes('Hauptüberschrift'))) found.add(`${problem}: ${state}`);
+    seen.add(state);
+    if (await next.innerText() === 'Share the recap') break;
+    for (const phone of phones) {
+      const tap = phone.locator('#view-root').locator('[data-stake], [data-answer], [data-vote], [data-urteil]').locator('visible=true').nth(i % 2);
+      await tap.click({ timeout: 250 }).catch(() => {});
+    }
+    await read();
+    const choose = page.locator('[data-choose]').nth(i % 3);
+    if (await choose.isVisible()) await choose.click().catch(() => {});
+    else if (await next.isVisible() && await next.isEnabled()) {
+      await next.click();
+      const sure = page.getByRole('alertdialog').getByRole('button', { name: 'Start anyway' });
+      if (await sure.isVisible()) { await read(); await sure.click(); }
+    }
+    await page.waitForTimeout(150);
+  }
+  await expect(next).toHaveText('Share the recap');
+  expect([...found]).toEqual([]);
+  expect([...menus]).toEqual(expect.arrayContaining(['Pause', '10 more seconds', 'Skip question', 'Make someone drink', 'Show cheat sheet', 'Hand over admin phone']));
+  for (const text of [/bet/i, /drink/i, /votes/, /Thumbs/, /Ranking/i, /team/i]) expect([...seen].some((s) => text.test(s)), String(text)).toBe(true);
+  await amy.getByRole('link', { name: 'See the recap' }).click();
+  await expect(amy.getByRole('heading', { name: 'Ranking' })).toBeVisible();
+  expect(await german(amy)).toEqual([]);
+  expect(errors).toEqual([]);
+  // Das Menü bleibt deutsch.
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Regeln' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (const phone of phones) await phone.context().close();
+  await page.request.delete('/api/spiel');
 });
 
 test('Admin-Handy: Ein Mitspieler schaltet das ganze Quiz weiter', async ({ page, browser, baseURL }) => {

@@ -1,5 +1,6 @@
 // Verbindung zum laufenden Spiel und die Teile der Oberfläche, die Bildschirm und Handy gemeinsam haben.
 import { $, render } from '/kit/js/dom.js';
+import { t } from './sprache.js';
 
 /** So lange darf die Verbindung fehlen, bevor es jemand zu sehen bekommt. */
 const PATIENCE = 6000;
@@ -96,8 +97,8 @@ export function countdown(el, { step, opens_at: opens, ends_at: until }, onOpen 
   tick();
 }
 
-/** Zählt in el bis zum Zeitpunkt until herunter. Danach steht dort der Glückwunsch, und onZero läuft einmal. onLate: jede der letzten zehn Sekunden. */
-export function untilMidnight(el, until, onZero = () => {}, onLate = () => {}) {
+/** Zählt in el bis zum Zeitpunkt until herunter. Danach steht dort wish, und onZero läuft einmal. onLate: jede der letzten zehn Sekunden. */
+export function untilMidnight(el, until, wish, onZero = () => {}, onLate = () => {}) {
   const tick = () => {
     if (!el.isConnected) { clearInterval(timer); return; }
     const left = Math.ceil((until - serverNow()) / 1000);
@@ -108,7 +109,7 @@ export function untilMidnight(el, until, onZero = () => {}, onLate = () => {}) {
     }
     clearInterval(timer);
     el.classList.add('is-over');
-    el.textContent = 'Frohes neues Jahr!';
+    el.textContent = wish || t('Frohes neues Jahr!');
     onZero();
   };
   const timer = setInterval(tick, 100);

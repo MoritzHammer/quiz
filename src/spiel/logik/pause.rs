@@ -1,13 +1,14 @@
-//! Pause von Hand und der Countdown zu Mitternacht. Solange Pause ist, läuft keine Zeit und kein Knopf wirkt.
+//! Pause von Hand und der Countdown, ab Werk zu Mitternacht an Silvester. Solange Pause ist, läuft keine Zeit und kein Knopf wirkt.
 
 use bauhaus_kit::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
-use super::{Game, Phase};
+use super::{text, Game, Phase};
 
-/// So lange vor Mitternacht beginnt der Countdown. Eine offene Frage darf noch zu Ende gehen, aber nicht länger als `LATEST_MS`.
+/// So lange vorher beginnt der Countdown. Eine offene Frage darf noch zu Ende gehen, aber nicht länger als `LATEST_MS`.
 const EARLY_MS: i64 = 3 * 60 * 1000;
 const LATEST_MS: i64 = 60 * 1000;
+const FARTHEST_MS: i64 = 366 * 24 * 60 * 60 * 1000;
 /// Dauer der Probe.
 const TRIAL_MS: i64 = 10_000;
 
@@ -43,6 +44,17 @@ impl Game {
         for a in self.players.iter_mut().filter_map(|p| p.answer.as_mut()) {
             a.at += delay;
         }
+    }
+
+    /// Stellt den Countdown auf einen anderen Moment, `None` schaltet ihn ab.
+    pub fn set_countdown(&mut self, at: Option<i64>, wish: &str, now: i64) -> AppResult<()> {
+        if at.is_some_and(|t| t <= now || t - now > FARTHEST_MS) {
+            return Err(AppError::bad("Der Moment muss in der Zukunft liegen, höchstens ein Jahr entfernt."));
+        }
+        self.wish = if wish.trim().is_empty() { String::new() } else { text(wish, 40, "Der Glückwunsch")? };
+        self.midnight = at;
+        self.rules.midnight = at.is_some();
+        Ok(())
     }
 
     /// Startet den Countdown, wenn es so weit ist. Aus einer Pause von Hand wird dabei der Countdown.

@@ -1,15 +1,17 @@
 // Das eigene Bild: Gesicht aussuchen oder Foto zuschneiden, beim Beitreten und jederzeit danach.
 import { api } from '/kit/js/api.js';
-import { $, html, render } from '/kit/js/dom.js';
-import { openModal, toast } from '/kit/js/ui.js';
+import { $, render } from '/kit/js/dom.js';
+import { toast } from '/kit/js/ui.js';
 import { avatar, AVATARS } from './avatar.js';
 import { shrink } from './foto.js';
+import { here } from './platz.js';
+import { html, openModal, t } from './sprache.js';
 
 const SIZE = 400;
 const MAX_ZOOM = 5;
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 
-export const faceButtons = (chosen) => html`<div class="faces">${AVATARS.map((label, i) => html`<button type="button" data-face="${i}" aria-label="${label}" title="${label}" aria-pressed="${i === chosen}">${avatar(i)}</button>`)}</div>`;
+export const faceButtons = (chosen) => html`<div class="faces">${AVATARS.map((label) => t(label)).map((label, i) => html`<button type="button" data-face="${i}" aria-label="${label}" title="${label}" aria-pressed="${i === chosen}">${avatar(i)}</button>`)}</div>`;
 
 /** Ausschnitt wählen: ziehen, mit zwei Fingern oder Regler zoomen. Ergibt ein quadratisches JPEG, oder null bei Abbruch. */
 export async function cropPhoto(file) {
@@ -17,7 +19,7 @@ export async function cropPhoto(file) {
   const img = Object.assign(new Image(), { src: URL.createObjectURL(await shrink(file, { size: 1600 })) });
   try { await img.decode(); } finally { URL.revokeObjectURL(img.src); }
   const modal = openModal({
-    title: 'Ausschnitt wählen', size: 'small', focus: '[data-use]',
+    title: t('Ausschnitt wählen'), size: 'small', focus: '[data-use]',
     body: html`<div class="stack"><p class="body-copy">Verschieb das Foto und zoom mit zwei Fingern oder dem Regler.</p>
       <div class="crop"><canvas width="${SIZE}" height="${SIZE}" tabindex="0" role="img" aria-label="Dein Foto. Mit den Pfeiltasten verschieben."></canvas></div>
       <label class="field"><span>Zoom</span><input class="range" type="range" min="1" max="${MAX_ZOOM}" step="0.01" value="1"></label>
@@ -82,18 +84,18 @@ export async function cropPhoto(file) {
 /** Bild ändern, wenn man schon dabei ist. Der neue Stand kommt danach vom Server. */
 export function openPicture(me, send) {
   const modal = openModal({
-    title: 'Dein Bild', size: 'small', focus: '[data-pick]',
+    title: t('Dein Bild'), size: 'small', focus: '[data-pick]',
     body: html`<div class="stack"><button type="button" class="btn is-big" data-pick>Eigenes Foto</button><input type="file" accept="image/*" hidden><p class="body-copy">Oder nimm ein Gesicht:</p>${faceButtons(me.image ? null : me.avatar)}</div>`,
   });
   const input = $('input', modal.el);
   modal.el.addEventListener('click', async (e) => {
     const btn = e.target.closest('button');
     if (btn?.matches('[data-pick]')) input.click();
-    if (btn?.dataset.face && await send(btn, () => api.post('/mit/api/avatar', { avatar: Number(btn.dataset.face) }))) modal.close();
+    if (btn?.dataset.face && await send(btn, () => api.post(here('/mit/api/avatar'), { avatar: Number(btn.dataset.face) }))) modal.close();
   });
   input.addEventListener('change', async () => {
     const blob = await pickedPhoto(input);
-    if (blob && await send($('[data-pick]', modal.el), () => api.post('/mit/api/bild', blob))) modal.close();
+    if (blob && await send($('[data-pick]', modal.el), () => api.post(here('/mit/api/bild'), blob))) modal.close();
   });
 }
 

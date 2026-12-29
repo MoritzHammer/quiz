@@ -1,0 +1,216 @@
+[
+  {
+    "key": "silvester",
+    "label": "New Year’s Eve",
+    "quiz": "New Year’s Eve Quiz",
+    "countdown": true,
+    "categories": [
+      "Most embarrassing moment",
+      "Our year",
+      "Drunk decisions",
+      "Lies I got away with",
+      "Party stories",
+      "Which one of us would …?"
+    ],
+    "own": [
+      {
+        "title": "Resolutions that never last",
+        "hint": "Gym, getting up early, less phone. How long did it last this time?",
+        "question": "Which resolution did {Name} break the fastest?"
+      },
+      {
+        "title": "My year in one sentence",
+        "hint": "High point, low point or the one day you will never forget. What was it?"
+      },
+      {
+        "title": "New Year’s Eve gone wrong",
+        "hint": "No taxi, fondue in flames, on the loo at midnight. What happened to you?",
+        "question": "Which New Year’s Eve did {Name} really have?"
+      },
+      {
+        "title": "This time next year",
+        "hint": "Who will have moved, got engaged or gone broke? Best as a vote."
+      }
+    ]
+  },
+  {
+    "key": "geburtstag",
+    "label": "Birthday",
+    "quiz": "Birthday Quiz",
+    "categories": [
+      "How well do you know me?",
+      "Sins of my youth",
+      "How it all began",
+      "Quotes from the group",
+      "Most embarrassing moment"
+    ],
+    "own": [
+      {
+        "title": "Typical birthday kid",
+        "hint": "Quirks, sayings, favourite food. What do you only know if you really know the birthday person?"
+      },
+      {
+        "title": "The birthday person and me",
+        "hint": "A story you went through together. What happened?"
+      },
+      {
+        "title": "Back when there was more confetti",
+        "hint": "Childhood birthdays, old photos, first parties. What was the best or the worst?"
+      },
+      {
+        "title": "Presents to run away from",
+        "hint": "What did you get or give that went straight into the cupboard?",
+        "question": "Which present did {Name} really get?"
+      },
+      {
+        "title": "In ten years",
+        "hint": "Where will the birthday person end up, and which of you will still be around? Works well as a vote."
+      }
+    ]
+  },
+  {
+    "key": "jga",
+    "label": "Stag or hen do",
+    "quiz": "Stag and Hen Quiz",
+    "categories": [
+      "Dating disasters",
+      "Red flags",
+      "Drunk decisions",
+      "Most embarrassing moment",
+      "Which one of us would …?"
+    ],
+    "own": [
+      {
+        "title": "How they found each other",
+        "hint": "First meeting, first message, first fight. What do you know about the two of them?"
+      },
+      {
+        "title": "Before true love",
+        "hint": "What did the star of the evening get up to before things got serious? Only what the relatives may hear too."
+      },
+      {
+        "title": "Who says that?",
+        "hint": "A sentence from the relationship. Which of the two does it come from?"
+      },
+      {
+        "title": "Marriage for beginners",
+        "hint": "Who loads the dishwasher wrong, who ends up on the sofa first? Works well as a vote."
+      },
+      {
+        "title": "Our wildest nights",
+        "hint": "What did you go through with the star of the evening that does not belong in a wedding speech?"
+      }
+    ]
+  },
+  {
+    "key": "wg",
+    "label": "Flatmates’ night",
+    "quiz": "Flatmates’ Quiz",
+    "categories": [
+      "Most embarrassing moment",
+      "Quotes from the group",
+      "Which one of us was it?",
+      "Chat history from hell",
+      "Lies I got away with"
+    ],
+    "own": [
+      {
+        "title": "Crime scene: the fridge",
+        "hint": "Whose is it, how old is it, and who ate the cheese?"
+      },
+      {
+        "title": "Cleaning rota and other fairy tales",
+        "hint": "Who cleaned the bathroom last? Which excuse was the best? Works well as a vote."
+      },
+      {
+        "title": "Flatmates from hell",
+        "hint": "What happened to you in a shared flat that nobody believes?",
+        "question": "Which of these did {Name} really go through in a shared flat?"
+      },
+      {
+        "title": "What can you hear through the wall?",
+        "hint": "Music, phone calls, talking to yourself. What have the others overheard?"
+      },
+      {
+        "title": "My room, my secret",
+        "hint": "What stands, lies or lives in your room that nobody knows about?",
+        "question": "What would you really find in {Name}’s room?"
+      }
+    ]
+  },
+  {
+    "key": "familie",
+    "label": "Family",
+    "quiz": "Family Quiz",
+    "dry": true,
+    "seconds": 30,
+    "categories": [
+      "How well do you know me?",
+      "Hidden talents",
+      "Our year",
+      "Quotes from the group",
+      "Which one of us was it?"
+    ],
+    "own": [
+      {
+        "title": "When I was little",
+        "hint": "Pranks, favourite toys, the biggest mischief. What did you get up to?",
+        "question": "What did {Name} really do as a child?"
+      },
+      {
+        "title": "Family holidays",
+        "hint": "Car trouble, wrong hotel, rain on the beach. What happened along the way?"
+      },
+      {
+        "title": "Typical Grandma, typical Grandpa",
+        "hint": "Sayings, recipes, stories from the old days. What is really true?"
+      },
+      {
+        "title": "Family recipes",
+        "hint": "What goes in, who makes it best, and what went badly wrong?"
+      },
+      {
+        "title": "Animal antics",
+        "hint": "Pets, the zoo, a wasp on the cake. Which animal story do you remember?"
+      }
+    ],
+    "truths": [
+      "What was your funniest dream?",
+      "What were you afraid of as a child?",
+      "Which food do you secretly not like at all?",
+      "What was your best prank?",
+      "Who in the family makes you laugh the most?",
+      "What did you want to be when you were younger?",
+      "Which present made you happiest?",
+      "What are you really bad at?",
+      "What are you proud of this year?",
+      "Which song do you secretly sing along to?"
+    ],
+    "dares": [
+      "Imitate an animal until someone guesses it.",
+      "Dance for 20 seconds without music.",
+      "Sing a nursery rhyme as a rock song.",
+      "Pay everyone here a compliment.",
+      "Walk through the room like a penguin.",
+      "Act out a film without words until someone guesses it.",
+      "Talk like a robot until the next question.",
+      "Pull the funniest face you can.",
+      "Tell a joke. If nobody laughs, tell another one.",
+      "Impersonate someone from the family until the group guesses who it is."
+    ],
+    "headlines": [
+      "Living room sensation: {Name} does the impossible",
+      "Scientists baffled: what happened in this photo?",
+      "{Name} wins the prize for the most beautiful smile",
+      "Breaking news: pet takes over the world",
+      "World record! Nobody does this as well as {Name}",
+      "Holiday photo of the year: everyone is jealous",
+      "Fine cooking or disaster? This is what ended up on the table",
+      "Fashion experts amazed by this outfit",
+      "Secret superhero unmasked: it is {Name}",
+      "This photo will soon hang in a museum",
+      "Tidier than ever: this is what it really looks like",
+      "Animal lover of the year: {Name} and a very special guest"
+    ]
+  }
+]

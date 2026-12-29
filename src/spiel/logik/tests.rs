@@ -4,6 +4,7 @@ mod abstimmung;
 mod kategorien;
 mod runde;
 mod schlagzeile;
+mod vorrat;
 
 pub(super) fn lobby(players: usize) -> Game {
     let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new(), question: None }).collect();

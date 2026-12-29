@@ -30,8 +30,7 @@ impl Phone {
 #[tokio::test]
 async fn ein_abend_ueber_die_api() {
     let (_, app, _, spiele) = crate::build(config("abend")).await.unwrap();
-    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 204);
-    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 409, "läuft schon");
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 200);
     let (_, now) = call(&app, "alice", "GET", "/api/spiel", None).await;
     let code = now["game"]["code"].as_str().unwrap().to_string();
 
@@ -232,7 +231,7 @@ async fn schlagzeile_kommt_beim_update_auch_zu_allen_die_fertig_sind() {
     let (kit, app, _, _) = crate::build(config.clone()).await.unwrap();
     call(&app, "alice", "GET", "/api/karten", None).await;
     sqlx::query("DELETE FROM cards WHERE kind = 'schlagzeile' AND title NOT LIKE 'Dieser Mann%'").execute(&kit.db).await.unwrap();
-    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, ? FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
+    sqlx::query("INSERT INTO games (code, user_id, state, updated_at) SELECT ?1 ->> 'code', id, ?1, ?2 FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
     kit.db.close().await;
 
     let (_, app, _, spiele) = crate::build(config.clone()).await.unwrap();
@@ -277,7 +276,7 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
     ] {
         let (kit, app, _, _) = crate::build(config(dir)).await.unwrap();
         call(&app, "alice", "GET", "/api/me", None).await;
-        sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, ? FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
+        sqlx::query("INSERT INTO games (code, user_id, state, updated_at) SELECT json_extract(?1, '$.code'), id, ?1, ?2 FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
         let spiele = Spiele::load(kit.clone()).await.unwrap();
         let old: Value = serde_json::from_str(state).unwrap();
         let code = old["code"].as_str().unwrap();
@@ -296,8 +295,157 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
 async fn unlesbarer_spielstand_haelt_den_start_an() {
     let (kit, app, _, _) = crate::build(config("unlesbar")).await.unwrap();
     call(&app, "alice", "GET", "/api/me", None).await;
-    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, '{}', 0 FROM users").execute(&kit.db).await.unwrap();
+    sqlx::query("INSERT INTO games (code, user_id, state, updated_at) SELECT 'ABCD', id, '{}', 0 FROM users").execute(&kit.db).await.unwrap();
     assert!(Spiele::load(kit.clone()).await.is_err());
     let (left,): (i64,) = sqlx::query_as("SELECT count(*) FROM games").fetch_one(&kit.db).await.unwrap();
     assert_eq!(left, 1);
+}
+
+#[tokio::test]
+async fn mehrere_quizze_gleichzeitig() {
+    let (_, app, _, spiele) = crate::build(config("mehrere")).await.unwrap();
+    let mut codes = Vec::new();
+    for name in ["Party", "Probe"] {
+        let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "name": name }))).await;
+        assert_eq!(status, 200);
+        codes.push(body["code"].as_str().unwrap().to_string());
+    }
+    let [party, trial] = [&codes[0], &codes[1]];
+    let (_, all) = call(&app, "alice", "GET", "/api/spiel", None).await;
+    assert_eq!((&all["game"], all["games"].as_array().unwrap().len()), (&Value::Null, 2));
+    // Ohne Angabe passiert nichts, erst recht kein Beenden.
+    assert_eq!(call(&app, "alice", "DELETE", "/api/spiel", None).await.0, 409);
+    assert_eq!(call(&app, "bob", "DELETE", &format!("/api/spiel?code={party}"), None).await.0, 404);
+
+    // Ein Handy sitzt in beiden, jeder Platz hat sein Cookie. Das erste ist noch eines von vor Version 0.2.
+    let (a, b) = (Phone::join(&app, &spiele, party, "Anna").await, Phone::join(&app, &spiele, trial, "Test").await);
+    let token = b.cookie.rsplit('.').next().unwrap();
+    let both = Phone { cookie: format!("{}; quiz_mit_{trial}={trial}.{token}", a.cookie) };
+    for code in [party, trial] {
+        assert_eq!(raw(&app, &both.cookie, "GET", &format!("/mit/api/ich?code={code}"), None).await.1["code"], json!(code));
+    }
+    assert_eq!(both.post(&app, &format!("/mit/api/avatar?code={trial}"), json!({ "avatar": 7 })).await, 204);
+    let face = |code: &str| spiele.read(code, |g| Some(g.players[0].avatar)).unwrap();
+    assert_eq!((face(party), face(trial)), (0, 7));
+
+    // Die Probe beenden lässt die Party in Ruhe, auch in der Datenbank.
+    spiele.tick(now()).await.unwrap();
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel?code={trial}"), None).await.0, 204);
+    let left: Vec<String> = sqlx::query_scalar("SELECT code FROM games").fetch_all(&spiele.kit.db).await.unwrap();
+    assert_eq!(&left, std::slice::from_ref(party));
+    assert_eq!(call(&app, "alice", "GET", "/api/spiel", None).await.1["game"]["name"], json!("Party"));
+}
+
+/// Die Tabelle von vor Version 0.2 kannte nur ein Spiel je Nutzer.
+#[tokio::test]
+async fn offenes_spiel_zieht_in_die_neue_tabelle_um() {
+    let (kit, app, _, _) = crate::build(config("umzug")).await.unwrap();
+    call(&app, "alice", "GET", "/api/me", None).await;
+    sqlx::raw_sql("DROP TABLE games; CREATE TABLE games (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, state TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT").execute(&kit.db).await.unwrap();
+    let state = include_str!("../../tests/staende/0.1.3-schreiben.json");
+    sqlx::query("INSERT INTO games (user_id, state, updated_at) SELECT id, ?, 7 FROM users").bind(state).execute(&kit.db).await.unwrap();
+    sqlx::raw_sql(include_str!("../../migrations/0008_mehrere_spiele.sql")).execute(&kit.db).await.unwrap();
+    let row: (String, String, i64) = sqlx::query_as("SELECT code, state, updated_at FROM games").fetch_one(&kit.db).await.unwrap();
+    let old: Value = serde_json::from_str(state).unwrap();
+    assert_eq!(row, (old["code"].as_str().unwrap().into(), state.into(), 7));
+    assert_eq!(Spiele::load(kit).await.unwrap().codes_of(1).len(), 1);
+}
+
+#[tokio::test]
+async fn familienquiz_ist_ohne_trinken_und_hat_eigene_texte() {
+    let (_, app, _, spiele) = crate::build(config("anlass")).await.unwrap();
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({ "occasion": "taufe" }))).await.0, 400);
+    let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "occasion": "familie", "midnight": 5 }))).await;
+    assert_eq!(status, 200);
+    let code = body["code"].as_str().unwrap();
+    let family = crate::anlass::find("familie", crate::sprache::Lang::De).unwrap().unwrap();
+    spiele.read(code, |g| {
+        assert_eq!((g.name.as_str(), g.rules.dry, g.rules.seconds, g.rules.rounds, g.midnight), ("Familienquiz", true, 30, 10, None));
+        assert!(g.categories[..10].iter().all(|c| family.titles().contains(&c.title)));
+        assert_eq!(g.headlines, family.headlines);
+        Some(())
+    })
+    .unwrap();
+    // Die Auswahl gehört zum Anlass, das nächste Quiz ohne Anlass bleibt, wie es war.
+    let titles = json!({ "categories": ["Familienurlaub"] });
+    assert_eq!(call(&app, "alice", "PUT", &format!("/api/spiel/kategorien?code={code}"), Some(titles)).await.0, 204);
+    let (_, cards) = call(&app, "alice", "GET", "/api/karten", None).await;
+    assert_eq!(cards.as_array().unwrap().iter().filter(|c| c["kind"] == "kategorie" && c["chosen"] == true).count(), 10);
+    assert!(!cards.to_string().contains("Familienurlaub"));
+}
+
+#[tokio::test]
+async fn farbe_und_logo_gehoeren_zum_quiz() {
+    let (_, app, _, spiele) = crate::build(config("farbe")).await.unwrap();
+    let (_, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await;
+    let code = body["code"].as_str().unwrap();
+    for (color, status) in [("#1450B4", 204), ("rot", 400), ("#12345", 400), ("#äää", 400)] {
+        assert_eq!(call(&app, "alice", "PUT", "/api/spiel/farbe", Some(json!({ "color": color }))).await.0, status, "{color}");
+    }
+    assert_eq!(call(&app, "bob", "PUT", &format!("/api/spiel/farbe?code={code}"), Some(json!({ "color": "" }))).await.0, 404);
+    assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["color"], json!("#1450b4"));
+    spiele.change(code, |g| { g.logo = Some("logo".into()); Ok(()) }).unwrap();
+    assert!(spiele.pictures().contains("logo"), "die Nacht räumt es nicht weg");
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel/logo?code={code}"), None).await.0, 204);
+    assert!(!spiele.pictures().contains("logo"));
+}
+
+#[tokio::test]
+async fn gespeicherte_fragen_gehoeren_nur_einem_nutzer() {
+    let (kit, app, _, spiele) = crate::build(config("saetze")).await.unwrap();
+    let (_, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "name": "Eins" }))).await;
+    let code = body["code"].as_str().unwrap().to_string();
+    let save = format!("/api/spiel/saetze?code={code}");
+    assert_eq!(call(&app, "alice", "POST", &save, None).await.0, 409, "noch keine Frage");
+    Phone::join(&app, &spiele, &code, "Anna").await;
+    spiele.change(&code, |g| {
+        let draft = serde_json::from_value(json!({ "title": "Alt?", "options": ["a", "b"], "correct": 0, "image": "foto" })).unwrap();
+        g.players[0].tasks = vec![logik::Task { category: 0, question: Some(draft) }];
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(call(&app, "bob", "POST", &save, None).await.0, 404);
+    assert_eq!(call(&app, "alice", "POST", &save, None).await.0, 204);
+    let (_, sets) = call(&app, "alice", "GET", "/api/saetze", None).await;
+    assert_eq!((&sets[0]["name"], &sets[0]["questions"]), (&json!("Eins"), &json!(1)));
+    let id = sets[0]["id"].as_i64().unwrap();
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel?code={code}"), None).await.0, 204);
+    // Das Foto bleibt auch ohne Quiz aufgehoben.
+    assert_eq!(saetze::images(&kit.db).await.unwrap(), ["foto"]);
+
+    assert_eq!(call(&app, "bob", "GET", "/api/saetze", None).await.1, json!([]));
+    assert_eq!(call(&app, "bob", "POST", "/api/spiel", Some(json!({}))).await.0, 200);
+    assert_eq!(call(&app, "bob", "POST", "/api/spiel/vorrat", Some(json!({ "id": id }))).await.0, 404);
+    assert_eq!(call(&app, "bob", "DELETE", &format!("/api/saetze/{id}"), None).await.0, 404);
+
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel", Some(json!({}))).await.0, 200);
+    assert_eq!(call(&app, "alice", "POST", "/api/spiel/vorrat", Some(json!({ "id": id }))).await.0, 204);
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/saetze/{id}"), None).await.0, 204);
+    assert!(spiele.pictures().contains("foto"), "im Quiz ist es weiter in Gebrauch");
+    assert_eq!(call(&app, "alice", "DELETE", &format!("/api/spiel/vorrat/{id}"), None).await.0, 204);
+    assert!(!spiele.pictures().contains("foto"));
+}
+
+#[tokio::test]
+async fn ein_quiz_auf_englisch() {
+    let (_, app, _, spiele) = crate::build(config("englisch")).await.unwrap();
+    call(&app, "alice", "GET", "/api/karten", None).await;
+    assert_eq!(call(&app, "alice", "POST", "/api/karten", Some(json!({ "kind": "kategorie", "title": "Our boat trip" }))).await.0, 204);
+    let (_, offer) = call(&app, "alice", "GET", "/api/auswahl?lang=en", None).await;
+    let categories = offer["categories"].as_array().unwrap();
+    assert_eq!((categories.len(), categories.iter().filter(|c| c["chosen"] == true).count()), (22, 10));
+    assert!(categories.contains(&json!({ "title": "Our boat trip", "chosen": false })), "selbst angelegte sind dabei");
+    assert_eq!(offer["occasions"][1]["label"], json!("Birthday"));
+
+    let (status, body) = call(&app, "alice", "POST", "/api/spiel", Some(json!({ "lang": "en", "occasion": "familie" }))).await;
+    assert_eq!(status, 200);
+    let code = body["code"].as_str().unwrap();
+    assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["lang"], json!("en"));
+    let state = spiele.read(code, |g| Some(serde_json::to_string(g).unwrap())).unwrap();
+    assert!(state.contains("Family Quiz") && state.contains("Family holidays") && state.contains("Do ten squats.") && state.contains("Talk like a robot"));
+    assert!(!["ä", "ö", "ü", "ß", " und ", " der "].iter().any(|de| state.contains(de)), "{state}");
+    // Eine andere Auswahl ändert nichts an den deutschen Karten.
+    assert_eq!(call(&app, "alice", "PUT", "/api/spiel/kategorien", Some(json!({ "categories": ["Red flags"] }))).await.0, 204);
+    let (_, offer) = call(&app, "alice", "GET", "/api/auswahl", None).await;
+    assert_eq!(offer["categories"].as_array().unwrap().iter().filter(|c| c["chosen"] == true).count(), 11);
 }

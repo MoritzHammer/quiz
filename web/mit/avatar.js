@@ -1,5 +1,5 @@
 // Profilbilder: zwölf Gesichter aus Grundformen oder das eigene Foto. Alles kommt vom eigenen Server.
-import { html } from '/kit/js/dom.js';
+import { html, t } from './sprache.js';
 
 const HEADS = {
   kreis: html`<circle cx="32" cy="36" r="23"/>`,
@@ -53,11 +53,11 @@ export const picture = (p) => (p.image ? html`<img class="face" src="/mit/bild/$
 export const chip = (p, extra = '') => html`<span class="chip">${picture(p)}<span class="chip-name">${p.name}</span>${extra}</span>`;
 
 /** Von wem die Frage kommt, am Handy. */
-export const from = ({ author }, what = 'Frage von') => html`<p class="from"><span>${what}</span> ${chip(author)}</p>`;
+export const from = ({ author }, what = t('Frage von')) => html`<p class="from"><span>${what}</span> ${chip(author)}</p>`;
 
 const SHAPES = [html`<path d="M12 3 22 21H2z"/>`, html`<path d="M3 3h18v18H3z"/>`, html`<circle cx="12" cy="12" r="10"/>`, html`<path d="m12 1 11 11-11 11L1 12z"/>`];
 /** Zeichen der vier Antworten, am Bildschirm und am Handy gleich. */
 /** Die vier Teams heißen wie ihre Farbe, in der Reihenfolge der Flächen `option--0` bis `option--3`. */
-export const teamName = (t) => `Team ${['Rot', 'Blau', 'Gelb', 'Grün'][t]}`;
+export const teamName = (team) => `Team ${t(['Rot', 'Blau', 'Gelb', 'Grün'][team])}`;
 
 export const shape = (i) => html`<svg class="shape" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SHAPES[i]}</svg>`;

@@ -1,6 +1,7 @@
 // Antworten zur Auswahl: beim Schreiben zwei bis vier, von denen auch mehrere richtig sein können, am Abend das Antippen.
-import { $, html } from '/kit/js/dom.js';
+import { $ } from '/kit/js/dom.js';
 import { shape } from './avatar.js';
+import { html, t } from './sprache.js';
 
 const MOST = 4;
 
@@ -39,7 +40,7 @@ export function bindAnswers(form, q) {
     // Eine Antwort ist immer markiert, bei nur einer richtigen genau eine.
     if (!several.checked) marks[now[0] ?? 0].checked = true;
     for (const b of form.querySelectorAll('[data-count]')) b.setAttribute('aria-pressed', String(Number(b.dataset.count) === count));
-    $('[data-legend]', form).textContent = several.checked ? 'Markiere alle richtigen' : 'Markiere die richtige';
+    $('[data-legend]', form).textContent = several.checked ? t('Markiere alle richtigen') : t('Markiere die richtige');
     grow();
   };
   sync();

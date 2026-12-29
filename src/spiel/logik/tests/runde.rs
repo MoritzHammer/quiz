@@ -140,3 +140,44 @@ fn emojis_mit_kurzer_pause() {
     g.rules.reactions = false;
     assert!(g.react("t1", 0, 99_000).is_err());
 }
+
+#[test]
+fn ohne_trinken_gibt_es_nur_kleine_aufgaben() {
+    let mut g = playing(4, 1);
+    g.rules.dry = true;
+    g.rules.losers = 1;
+    g.close(0);
+    assert!(g.players.iter().all(|p| p.sips_now == 0 && !g.drinks(p)));
+    assert_eq!(g.players.iter().filter(|p| !p.task_now.is_empty()).count(), 2, "zwei übrige Falschtipper");
+    to_penalties(&mut g, 0);
+    g.choose(g.step, Penalty::Trinken).unwrap();
+    assert_eq!(g.choice.as_ref().unwrap().text, "Kniebeugen");
+    for _ in 0..30 {
+        g.happen(Event::Regel, 0);
+        let text = g.house_rule.take().unwrap().text;
+        assert!(!text.contains("trinkt") && !text.contains("Schluck"), "{text}");
+    }
+    g.rules.duels = false;
+    g.rules.surprises = 1;
+    for _ in 0..30 {
+        g.surprise(0);
+        assert_ne!(g.event, Some(Event::Runde));
+    }
+    while g.phase != Phase::Ende { step(&mut g, 0); }
+    assert_eq!(g.players.iter().map(|p| p.sips).sum::<u32>(), 0);
+}
+
+#[test]
+fn countdown_auf_jeden_moment() {
+    let mut g = playing(2, 1);
+    assert!(g.set_countdown(Some(1_000), "", 1_000).is_err(), "vorbei");
+    assert!(g.set_countdown(Some(2_000), &"x".repeat(41), 1_000).is_err());
+    g.set_countdown(Some(500_000), " Alles  Gute! ", 1_000).unwrap();
+    assert_eq!(g.wish, "Alles Gute!");
+    assert!(!g.count_down(400_000), "eine offene Frage geht vorher zu Ende");
+    assert!(g.count_down(450_000));
+    assert_eq!(g.paused.unwrap().until, Some(500_000));
+    g.resume(501_000);
+    g.set_countdown(None, "", 501_000).unwrap();
+    assert!(!g.rules.midnight && !g.count_down(502_000));
+}

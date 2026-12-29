@@ -1,4 +1,6 @@
+mod anlass;
 mod karten;
+mod sprache;
 mod spiel;
 
 use std::net::SocketAddr;
@@ -6,7 +8,7 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use axum::{response::Redirect, routing::get, Router};
 use bauhaus_kit::{account_routes, app, config::var, delete_account_routes, import_routes, serve, server::init_logging, trash_routes, Kit, KitConfig, Nightly, TrashKind};
-use spiel::{freigabe, gast, host, rueckblick, Spiele};
+use spiel::{freigabe, gast, host, rueckblick, saetze, Spiele};
 use sqlx::migrate::Migrator;
 
 #[derive(rust_embed::RustEmbed)]
@@ -29,13 +31,14 @@ async fn build(config: KitConfig) -> anyhow::Result<(Kit, Router, Nightly, Spiel
     let api = karten::routes(kit.clone())
         .merge(host::routes(spiele.clone()))
         .merge(rueckblick::routes(spiele.clone()))
+        .merge(saetze::routes(spiele.clone()))
         .merge(freigabe::routes(spiele.clone()))
         .merge(import_routes(kit.clone(), karten::Import))
         .merge(trash_routes(kit.clone(), TRASH))
         .merge(nightly.routes())
         .merge(delete_account_routes(kit.clone(), move |_, user| {
             let spiele = leaving.clone();
-            async move { spiele.remove(user.id).await }
+            async move { spiele.remove_all(user.id).await }
         }))
         .merge(account_routes(kit.clone(), env!("CARGO_PKG_VERSION")));
     // Die Mitspieler liegen neben `/api`: ohne Anmeldung, mit eigenem Schlüssel, siehe `spiel/gast.rs`.

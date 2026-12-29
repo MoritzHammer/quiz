@@ -5,7 +5,9 @@ pub mod freigabe;
 pub mod gast;
 pub mod host;
 pub mod logik;
+mod platz;
 pub mod rueckblick;
+pub mod saetze;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -31,6 +33,8 @@ use tokio::sync::watch;
 use crate::karten;
 
 const TICK: Duration = Duration::from_millis(200);
+/// So viele Quizze darf ein Nutzer gleichzeitig offen haben.
+const MAX_GAMES: usize = 10;
 /// Ein vergessenes Spiel verschwindet nach zwei Wochen. So lange vorher kann man auch schon Fragen schreiben.
 const KEEP_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 
@@ -70,7 +74,7 @@ impl Spiele {
             // Lieber gar nicht starten als ohne das Spiel: Sonst löscht die Nacht seine Fotos, und ein neues Spiel überschreibt es.
             let mut game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
             // Kam die Schlagzeile erst mit einem Update dazu, bekommen sie auch alle, die schon fertig geschrieben haben.
-            let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id).await?);
+            let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id, &game.occasion, game.lang).await?);
             games.insert(game.code.clone(), Entry { game, changed: watch::Sender::new(()), dirty, touched });
         }
         Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
@@ -130,7 +134,7 @@ impl Spiele {
             }
             games.retain(|_, e| {
                 let keep = now - e.touched < KEEP_MS;
-                if !keep { old.push(e.game.user_id); }
+                if !keep { old.push(e.game.code.clone()); }
                 keep
             });
         }
@@ -143,15 +147,16 @@ impl Spiele {
                 e.dirty = true;
             }
         }
-        for (i, (_, user_id, state)) in save.iter().enumerate() {
+        for (i, (code, user_id, state)) in save.iter().enumerate() {
             // Gibt es das Konto nicht mehr, wird nichts geschrieben.
             let done = sqlx::query(
-                "INSERT INTO games (user_id, state, updated_at) SELECT id, ?2, ?3 FROM users WHERE id = ?1
-                 ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
+                "INSERT INTO games (user_id, state, updated_at, code) SELECT id, ?2, ?3, ?4 FROM users WHERE id = ?1
+                 ON CONFLICT(code) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
             )
             .bind(user_id)
             .bind(state)
             .bind(now)
+            .bind(code)
             .execute(&self.kit.db)
             .await;
             if let Err(err) = done {
@@ -163,8 +168,10 @@ impl Spiele {
                 return Err(err.into());
             }
         }
-        for user_id in old {
-            sqlx::query("DELETE FROM games WHERE user_id = ?").bind(user_id).execute(&self.kit.db).await?;
+        // Während des Schreibens beendet: Sonst wäre das Quiz nach einem Neustart wieder da.
+        old.extend(save.into_iter().map(|s| s.0).filter(|code| !self.lock().contains_key(code)));
+        for code in old {
+            sqlx::query("DELETE FROM games WHERE code = ?").bind(code).execute(&self.kit.db).await?;
         }
         Ok(())
     }
@@ -194,8 +201,8 @@ impl Spiele {
 
     /// Übernimmt den Vorrat an Schlagzeilen aus den Karten, die der Spielleiter inzwischen geändert haben kann.
     async fn refresh_headlines(&self, code: &str) -> AppResult<()> {
-        let Some(user_id) = self.read(code, |g| Some(g.user_id)) else { return Ok(()) };
-        let pool = karten::headlines(&self.kit.db, user_id).await?;
+        let Some((user_id, occasion, lang)) = self.read(code, |g| Some((g.user_id, g.occasion.clone(), g.lang))) else { return Ok(()) };
+        let pool = karten::headlines(&self.kit.db, user_id, &occasion, lang).await?;
         self.change(code, |g| {
             g.hand_out_headlines(pool);
             Ok(())
@@ -210,6 +217,7 @@ impl Spiele {
     pub async fn sweep(&self) -> anyhow::Result<()> {
         let mut used = self.pictures();
         used.extend(rueckblick::images(&self.kit.db).await?);
+        used.extend(saetze::images(&self.kit.db).await?);
         self.images.sweep(&used).await?;
         Ok(())
     }
@@ -219,16 +227,25 @@ impl Spiele {
         let _ = self.stop.subscribe().wait_for(|s| *s).await;
     }
 
+    /// Codes aller Quizze eines Nutzers, das zuletzt benutzte zuerst.
+    fn codes_of(&self, user_id: i64) -> Vec<String> {
+        let games = self.lock();
+        let mut mine: Vec<_> = games.values().filter(|e| e.game.user_id == user_id).map(|e| (-e.touched, &e.game.code)).collect();
+        mine.sort();
+        mine.into_iter().map(|(_, code)| code.clone()).collect()
+    }
+
+    #[cfg(test)]
     fn code_of(&self, user_id: i64) -> Option<String> {
-        self.lock().values().find(|e| e.game.user_id == user_id).map(|e| e.game.code.clone())
+        self.codes_of(user_id).into_iter().next()
     }
 
     /// Vier Buchstaben ohne I und O, die sich am Fernseher mit 1 und 0 verwechseln lassen.
-    fn insert(&self, user_id: i64, make: impl FnOnce(String) -> Game) -> AppResult<()> {
+    fn insert(&self, user_id: i64, make: impl FnOnce(String) -> Game) -> AppResult<String> {
         const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
         let mut games = self.lock();
-        if games.values().any(|e| e.game.user_id == user_id && e.game.phase != logik::Phase::Ende) {
-            return Err(AppError::Conflict("Es läuft schon ein Spiel.".into()));
+        if games.values().filter(|e| e.game.user_id == user_id).count() >= MAX_GAMES {
+            return Err(AppError::Conflict(format!("Mehr als {MAX_GAMES} Quizze gleichzeitig gehen nicht. Beende erst eins.")));
         }
         let code = loop {
             let mut bytes = [0u8; 4];
@@ -236,13 +253,19 @@ impl Spiele {
             let code: String = bytes.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect();
             if !games.contains_key(&code) { break code; }
         };
-        games.retain(|_, e| e.game.user_id != user_id);
-        games.insert(code.clone(), Entry { game: make(code), changed: watch::Sender::new(()), dirty: true, touched: now() });
+        games.insert(code.clone(), Entry { game: make(code.clone()), changed: watch::Sender::new(()), dirty: true, touched: now() });
+        Ok(code)
+    }
+
+    /// Beendet ein Quiz, auch in der Datenbank.
+    pub async fn remove(&self, code: &str) -> AppResult<()> {
+        self.lock().remove(code);
+        sqlx::query("DELETE FROM games WHERE code = ?").bind(code).execute(&self.kit.db).await?;
         Ok(())
     }
 
-    /// Beendet das Spiel eines Nutzers, auch in der Datenbank.
-    pub async fn remove(&self, user_id: i64) -> AppResult<()> {
+    /// Das Konto wird gelöscht, mit allen Quizzen.
+    pub async fn remove_all(&self, user_id: i64) -> AppResult<()> {
         self.lock().retain(|_, e| e.game.user_id != user_id);
         sqlx::query("DELETE FROM games WHERE user_id = ?").bind(user_id).execute(&self.kit.db).await?;
         Ok(())

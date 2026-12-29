@@ -1,7 +1,9 @@
 // Emojis für den großen Bildschirm: die Leiste am Handy und das Fliegen am Bildschirm.
 import { api } from '/kit/js/api.js';
-import { html, render } from '/kit/js/dom.js';
+import { render } from '/kit/js/dom.js';
 import { haptic } from '/kit/js/touch.js';
+import { here } from './platz.js';
+import { html, locale, t } from './sprache.js';
 
 /** Die Reihenfolge kennt auch der Server, siehe zuschauer.rs. */
 const EMOJIS = [['😂', 'Lachen'], ['🔥', 'Feuer'], ['👏', 'Applaus'], ['😱', 'Schock'], ['🍻', 'Prost'], ['❤️', 'Herz']];
@@ -10,17 +12,23 @@ const FLIGHT = 3500;
 /** Mehr auf einmal wäre nur noch Gewusel. */
 const MOST = 12;
 
-/** Leiste am unteren Rand. Zu schnelles Drücken verpufft, statt einen Fehler zu zeigen. */
+/** Leiste am unteren Rand. Zu schnelles Drücken verpufft, statt einen Fehler zu zeigen. Zurück kommt, was sie in der Sprache des Quiz beschriftet. */
 export function reactionBar(el) {
   let last = 0;
-  render(el, html`<div class="wrap react-row">${EMOJIS.map(([sign, label], i) => html`<button type="button" class="react" data-emoji="${i}" aria-label="${label} an den großen Bildschirm schicken">${sign}</button>`)}</div>`);
+  let drawn = '';
+  const draw = () => {
+    if (drawn === locale()) return;
+    drawn = locale();
+    render(el, html`<div class="wrap react-row">${EMOJIS.map(([sign, label], i) => html`<button type="button" class="react" data-emoji="${i}" aria-label="${t(label)} an den großen Bildschirm schicken">${sign}</button>`)}</div>`);
+  };
   el.addEventListener('click', (e) => {
     const emoji = e.target.closest('[data-emoji]')?.dataset.emoji;
     if (emoji === undefined || Date.now() - last < COOLDOWN) return;
     last = Date.now();
     haptic('press');
-    api.post('/mit/api/reaktion', { emoji: Number(emoji) }).catch(() => {});
+    api.post(here('/mit/api/reaktion'), { emoji: Number(emoji) }).catch(() => {});
   });
+  return draw;
 }
 
 /** Lässt neue Emojis an den Rändern des Bildschirms aufsteigen, damit die Mitte lesbar bleibt. Was beim Öffnen schon da war, zählt nicht. */
