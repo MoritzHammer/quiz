@@ -6,7 +6,7 @@ mod runde;
 mod schlagzeile;
 mod vorrat;
 
-fn lobby(players: usize) -> Game {
+pub(super) fn lobby(players: usize) -> Game {
     let cats = (0..10).map(|i| Category { title: format!("K{i}"), hint: String::new(), question: None }).collect();
     let mut g = Game::new("ABCD".into(), 1, cats, vec![(Penalty::Wahrheit, "Vorrat W".into()), (Penalty::Pflicht, "Vorrat P".into()), (Penalty::Ersatz, "Kniebeugen".into())]);
     for i in 1..=players {
@@ -15,7 +15,7 @@ fn lobby(players: usize) -> Game {
     g
 }
 
-fn step(g: &mut Game, now: i64) {
+pub(super) fn step(g: &mut Game, now: i64) {
     g.next(g.step, now).unwrap();
 }
 
@@ -38,7 +38,7 @@ fn write_all(g: &mut Game) {
 }
 
 /// Spiel mit einer Frage je Person, bei der ersten offenen Frage.
-fn playing(players: usize, rounds: usize) -> Game {
+pub(super) fn playing(players: usize, rounds: usize) -> Game {
     let mut g = lobby(players);
     g.set_rules(Rules { rounds, per_player: 1, seconds: 20, losers: 3, vote: false, surprises: 0, partners: false, bets: 0, ..Rules::default() }).unwrap();
     explain(&mut g);
@@ -51,14 +51,14 @@ fn playing(players: usize, rounds: usize) -> Game {
 }
 
 /// Von der Auswertung über die Auslosung zur ersten Strafe.
-fn to_penalties(g: &mut Game, now: i64) {
+pub(super) fn to_penalties(g: &mut Game, now: i64) {
     step(g, now);
     assert_eq!(g.phase == Phase::Auslosung, g.victims.len() > 1);
     if g.phase == Phase::Auslosung { step(g, now); }
 }
 
 /// Weiter bis zur nächsten Frage, ohne dass jemand etwas wählt.
-fn to_question(g: &mut Game) {
+pub(super) fn to_question(g: &mut Game) {
     while g.phase != Phase::Frage { step(g, 0); }
 }
 

@@ -2,7 +2,7 @@
 services:
   quiz:
     build: . # nur nötig, wenn es kein fertiges Image gibt
-    image: ghcr.io/moritzhammer/quiz:${QUIZ_VERSION:-0.1.5}
+    image: ghcr.io/moritzhammer/quiz:${QUIZ_VERSION:-0.1.6}
     container_name: quiz-offline
     ports:
       - "127.0.0.1:8080:8080" # großer Bildschirm, nur auf diesem Laptop

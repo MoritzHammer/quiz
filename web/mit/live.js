@@ -9,6 +9,11 @@ let offset = 0;
 /** Uhr des Servers. Die Uhren der Handys gehen gern ein paar Sekunden falsch. */
 export const serverNow = () => Date.now() + offset;
 
+/** Der neueste Stand. Gibt das Admin-Handy mehr Zeit, liest die laufende Uhr hier das neue Ende. */
+let newest = null;
+/** Woran painter merkt, dass die Zeiten neu sind. Mehr Zeit allein zeichnet nichts neu, sonst wäre Eingetipptes weg. */
+export const timing = (s) => s.ends_at - (s.extra ?? 0);
+
 /**
  * Hört mit, bis signal abbricht. onState(stand) bei jeder Änderung, onGone() wenn das Spiel weg ist,
  * onLost(true|false) wenn die Verbindung länger fehlt oder wieder da ist. Kurze Abrisse unterwegs, etwa bei Cloudflare,
@@ -32,6 +37,7 @@ export function live(url, { onState, onGone, onLost, signal }) {
       offset = state.now - Date.now();
       delete state.now;
       back();
+      newest = state;
       onState(state);
     });
     mine.addEventListener('weg', () => { mine.close(); back(); onGone(); });
@@ -71,13 +77,14 @@ export function painter(root) {
 }
 
 /** Lässt Zahl und Balken laufen, solange el in der Seite steht. onOpen, sobald man antworten darf, onLate in jeder der letzten fünf Sekunden. */
-export function countdown(el, { opens_at: opens, ends_at: ends }, onOpen = () => {}, onLate = () => {}) {
+export function countdown(el, { step, opens_at: opens, ends_at: until }, onOpen = () => {}, onLate = () => {}) {
   let open = false;
   let last = 6;
   const number = $('[data-seconds]', el);
   const tick = () => {
     if (!el.isConnected) { clearInterval(timer); return; }
     const now = serverNow();
+    const ends = newest?.step === step ? newest.ends_at : until;
     if (!open && now >= opens) { open = true; onOpen(); }
     const left = Math.max(0, Math.min(ends - now, ends - opens));
     const seconds = Math.ceil(left / 1000);

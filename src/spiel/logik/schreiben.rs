@@ -120,7 +120,7 @@ impl Game {
                     options: order.iter().map(|i| d.options[*i].clone()).collect(),
                     correct: place(&d.correct),
                     also: d.also.iter().map(place).collect(),
-                    asked: 0, wrong: 0,
+                    asked: 0, wrong: 0, skipped: false,
                 }));
             }
         }

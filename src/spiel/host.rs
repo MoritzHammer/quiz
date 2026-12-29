@@ -30,6 +30,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
         .route("/spiel/pause", post(pause))
+        .route("/spiel/admin", put(admin))
         .route("/spiel/spieler/{id}", delete(kick))
         .route("/spiel/spieler/{id}/frei", post(release))
         .route("/spiel/qr.svg", get(qr))
@@ -227,6 +228,17 @@ async fn pause(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<P
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct Admin {
+    id: Option<u32>,
+}
+
+/// Dieser Mitspieler darf am Handy weiterschalten. Geht auch mitten im Spiel.
+async fn admin(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Admin>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.set_admin(input.id))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Handy leer oder verloren: Der Platz wird frei, damit ein anderes Handy damit weiterspielen kann.
 async fn release(State(spiele): State<Spiele>, Own(code): Own, Path(id): Path<u32>) -> AppResult<StatusCode> {
     let token = new_token()?;
@@ -260,7 +272,8 @@ async fn live(State(spiele): State<Spiele>, own: Result<Own, AppError>, headers:
     let link = format!("{}/mit", base_url(&spiele.kit.config, &headers));
     // Ein beendetes Spiel ist kein Fehler: Der Bildschirm bekommt dann das Ereignis `weg`.
     let code = own.map(|o| o.0).unwrap_or_default();
-    spiele.live(code, None, move |g| Some(view(g, &link)))
+    let open = spiele.connect(&code, "");
+    spiele.live(code, Some(open), move |g| Some(view(g, &link)))
 }
 
 /// Wer gerade trinkt oder eine kleine Aufgabe bekommt.
@@ -285,6 +298,7 @@ fn view(g: &Game, link: &str) -> Value {
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "lang": g.lang, "written": (0..g.categories.len()).map(|i| g.written(i)).sum::<usize>(), "stock": g.stock.iter().map(|s| json!({ "id": s.id, "count": s.questions.len() })).collect::<Vec<_>>(), "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "admin": g.remote.admin, "pressed": g.remote.pressed, "extra": g.remote.extra, "deal": g.remote.deal,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();

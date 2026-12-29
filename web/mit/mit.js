@@ -6,10 +6,11 @@ import { haptic } from '/kit/js/touch.js';
 import { toast } from '/kit/js/ui.js';
 import { choices, picked, togglePick } from './antworten.js';
 import { AVATARS, chip, from as fromAuthor, picture, teamName } from './avatar.js';
+import { adminBar } from './admin.js';
 import { badge, faceButtons, openPicture, pickedPhoto } from './bild.js';
 import { duelView } from './duell.js';
 import { about, explainOnce, helpButton } from './erklaerung.js';
-import { countdown, live, painter, serverNow, stayAwake, untilMidnight } from './live.js';
+import { countdown, live, painter, serverNow, stayAwake, timing, untilMidnight } from './live.js';
 import { ballot, pollResult } from './abstimmung.js';
 import { showLook } from './look.js';
 import { showName } from './name.js';
@@ -62,7 +63,7 @@ async function joinView() {
   stop?.abort();
   paint = painter(root);
   paintMe(html``);
-  for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react]')) el.hidden = true;
+  for (const el of document.querySelectorAll('[data-rule], [data-mate], [data-react], [data-admin], [data-deal]')) el.hidden = true;
   const code = linkCode();
   const mine = ++visit;
   const quiz = about(code);
@@ -282,6 +283,21 @@ function houseRule(rule) {
   ruleTimer = setTimeout(() => { el.hidden = true; }, left);
 }
 
+let dealTimer = null;
+let lastDeal = null;
+/** Vom Admin-Handy zum Trinken verdonnert: steht eine Weile oben, egal was sonst läuft. */
+function dealt(deal) {
+  clearTimeout(dealTimer);
+  const el = $('[data-deal]');
+  const left = deal ? deal.until - serverNow() : 0;
+  el.hidden = left <= 0;
+  if (left <= 0) return;
+  render(el, html`<strong>${t`${deal.by} bestimmt:`}</strong> ${deal.task || t`Trink ${sipsText(deal.sips)}. Prost!`}`);
+  if (deal.n !== lastDeal) haptic('press');
+  lastDeal = deal.n;
+  dealTimer = setTimeout(() => { el.hidden = true; }, left);
+}
+
 let state = null;
 root.addEventListener('click', (e) => {
   const btn = e.target.closest('button');
@@ -304,15 +320,19 @@ root.addEventListener('change', (e) => { if (e.target.matches('[data-proof]')) s
 
 const bar = $('[data-react]');
 const drawBar = reactionBar(bar);
+const showAdmin = adminBar($('[data-admin]'), send);
 /** Die Emojis verschwinden, solange man etwas zu tun hat, damit niemand danebentippt. */
 const isBusy = (s) => (s.phase === 'frage' && !s.question.mine && s.me.answer === null) || (s.phase === 'tippen' && s.duel) || (s.phase === 'wette' && !s.bet.mine && s.bet.stake === null) || (s.phase === 'strafe' && s.victim.me) || (s.phase === 'schlagzeile' && !s.headline.mine && s.headline.vote === null);
 
 /** Was den ganzen Abend oben steht: die laufende Regel und der Trinkpartner. */
 function headlines(s) {
   houseRule(s.phase === 'ende' ? null : s.house_rule);
+  dealt(s.deal);
   const mate = $('[data-mate]');
   mate.hidden = !s.mate || ['partner', 'ende'].includes(s.phase);
   if (!mate.hidden) render(mate, html`<strong>${partnerName()}:</strong> ${s.mate}`);
+  // Beim Schreiben erst, wenn die eigenen Fragen fertig sind: So drückt niemand beim Tippen daneben.
+  showAdmin(s, Boolean(s.tasks) && !s.paused && !s.ready, !s.paused && isBusy(s));
   bar.hidden = !s.reactions || Boolean(s.tasks) || (!s.paused && isBusy(s));
 }
 
@@ -328,7 +348,7 @@ function show(s) {
   headlines(s);
   if (s.tasks && !s.paused) { writingView({ root, state: s, moved, send }); paint = painter(root); return; }
   const { page, parts, after, more = '' } = s.paused ? pauseView(s) : views[s.phase](s);
-  const fresh = paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts);
+  const fresh = paint([s.step, more, s.paused?.at, s.paused?.until, timing(s)].join('|'), page, parts);
   after?.(fresh);
   if (moved) scrollTo(0, 0);
 }

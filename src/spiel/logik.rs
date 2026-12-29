@@ -5,6 +5,7 @@
 //! gibt es erst die Preise, dann die Siegerehrung.
 
 mod abstimmung;
+mod admin;
 mod frage;
 mod gemeinsam;
 mod kategorien;
@@ -21,6 +22,7 @@ mod wette;
 mod zuschauer;
 mod zwischenspiel;
 
+pub use admin::{Command, Remote};
 pub use pause::Pause;
 pub use regeln::Rules;
 pub use schlagzeile::Headline;
@@ -134,6 +136,9 @@ pub struct Question {
     pub asked: u32,
     #[serde(default)]
     pub wrong: u32,
+    /// Vom Admin-Handy übersprungen, steht dann auch nicht im Rückblick.
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 /// Ein Auftrag aus der Überlegungsphase: eine Frage zu dieser Kategorie.
@@ -335,6 +340,9 @@ pub struct Game {
     pub reactions: Vec<Reaction>,
     #[serde(skip)]
     reacted: u32,
+    /// Das Admin-Handy.
+    #[serde(default)]
+    pub remote: Remote,
     dares: Vec<Dare>,
     next_id: u32,
 }
@@ -373,7 +381,7 @@ impl Game {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
             passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), lang: Lang::De, color: String::new(), logo: None, stock: Vec::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
-            pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, dares, next_id: 1,
+            pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, remote: Remote::default(), dares, next_id: 1,
         }
     }
 
@@ -507,6 +515,7 @@ impl Game {
         if self.players.len() == before {
             return Err(AppError::NotFound);
         }
+        self.remote.admin = self.remote.admin.filter(|a| *a != id);
         if matches!(self.phase, Phase::Duell | Phase::Tippen | Phase::Duellende) && self.duel.iter().any(|d| d.id == id) {
             self.step += 1;
             self.proceed(self.paused.as_ref().map_or(now, |p| p.at));
@@ -570,6 +579,7 @@ impl Game {
             Phase::Strafe => self.punish(now),
             Phase::Rangliste => {
                 self.index += 1;
+                self.move_admin();
                 self.start_category();
             }
             Phase::Diashow => self.award(),

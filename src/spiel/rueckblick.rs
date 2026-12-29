@@ -24,7 +24,7 @@ pub fn build(g: &Game) -> Value {
     players.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
     let players: Vec<Value> = players.iter().map(|(rank, p)| json!({ "rank": rank, "name": p.name, "avatar": p.avatar, "image": p.image, "score": p.score })).collect();
     let prizes: Vec<Value> = g.prizes().into_iter().map(|p| json!({ "title": p.title, "text": p.text, "who": p.who.iter().filter_map(|id| person(*id)).collect::<Vec<_>>() })).collect();
-    let mut questions: Vec<_> = g.questions.iter().collect();
+    let mut questions: Vec<_> = g.questions.iter().filter(|q| !q.skipped).collect();
     questions.sort_by_key(|q| if !q.elected.is_empty() { 200 } else if q.asked == 0 { 1000 } else { (i64::from(q.wrong) * 1000 / i64::from(q.asked) - 500).abs() });
     let questions: Vec<Value> = questions
         .into_iter()
@@ -43,8 +43,8 @@ pub fn build(g: &Game) -> Value {
 
 pub async fn save(db: &SqlitePool, token: &str, game: &Game, now: i64) -> anyhow::Result<()> {
     let data = build(game);
-    // Beweisfotos und die zu Schlagzeilen bleiben in der Runde, der Link geht vielleicht an mehr Leute.
-    let private: HashSet<&String> = game.slides().map(|s| s.1).chain(game.players.iter().filter_map(|p| p.headline.as_ref()?.image.as_ref())).collect();
+    // Beweisfotos, die zu Schlagzeilen und die zu übersprungenen Fragen bleiben in der Runde, der Link geht vielleicht an mehr Leute.
+    let private: HashSet<&String> = game.slides().map(|s| s.1).chain(game.players.iter().filter_map(|p| p.headline.as_ref()?.image.as_ref())).chain(game.questions.iter().filter(|q| q.skipped).filter_map(|q| q.image.as_ref())).collect();
     let images: HashSet<&String> = game.images().filter(|i| !private.contains(i)).collect();
     // Gibt es das Konto nicht mehr, wird nichts geschrieben.
     sqlx::query("INSERT OR IGNORE INTO recaps (token, user_id, data, images, players, created_at) SELECT ?1, id, ?2, ?3, ?4, ?5 FROM users WHERE id = ?6")

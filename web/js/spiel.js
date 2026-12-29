@@ -3,7 +3,7 @@ import { api } from '/kit/js/api.js';
 import { $, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
 import { toast } from '/kit/js/ui.js';
-import { live, painter, serverNow, stayAwake } from '/mit/live.js';
+import { live, painter, serverNow, stayAwake, timing } from '/mit/live.js';
 import { newYear } from './countdown.js';
 import { openMenu, pickCategories, recapList, share } from './leitung.js';
 import { pauseView, phases } from './phasen.js';
@@ -11,6 +11,7 @@ import { play, unlock } from './ton.js';
 import { showLook } from '/mit/look.js';
 import { quizName, showName } from '/mit/name.js';
 import { here, setCode } from '/mit/platz.js';
+import { dealer } from './verdonnert.js';
 import { flyer } from '/mit/reaktion.js';
 import { confirmDialog, html, setLang, t } from '/mit/sprache.js';
 import { setDry } from '/mit/worte.js';
@@ -94,12 +95,14 @@ function stage({ root, signal }, onGone) {
   const stop = new AbortController();
   signal.addEventListener('abort', () => stop.abort());
   let state = null;
+  let pressed = null;
   render(root, html`<div class="stage"><div class="stage-body" data-body></div><div class="stage-bar">
     <button type="button" class="btn" data-menu>Menü</button><span class="stage-name" data-name></span>
     <button type="button" class="btn btn--primary stage-next" data-next></button></div></div>`);
   const [body, next] = ['[data-body]', '[data-next]'].map((sel) => $(sel, root));
   const paint = painter(body);
   const fly = flyer($('.stage', root));
+  const showDeal = dealer($('.stage', root));
   stayAwake(stop.signal);
   unlock(stop.signal);
 
@@ -115,7 +118,7 @@ function stage({ root, signal }, onGone) {
     render($('[data-name]', root), s.phase === 'lobby' ? html`` : html`${s.logo ? html`<img src="/mit/bild/${s.logo}" alt="">` : ''}<span>${s.name}</span>`);
     const { page, parts, more = '', next: label, disabled = false, quiet = false, after, update } = view(s);
     // Nach einer Pause hat die Frage neue Zeiten und wird neu gezeichnet.
-    if (paint([s.step, more, s.paused?.at, s.paused?.until, s.ends_at].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }
+    if (paint([s.step, more, s.paused?.at, s.paused?.until, timing(s)].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }
     update?.(body);
     // Während einer Frage soll nichts vom Lesen ablenken.
     fly(s.reactions ?? [], s.players, s.phase === 'frage');
@@ -123,6 +126,11 @@ function stage({ root, signal }, onGone) {
     next.textContent = label ?? '';
     next.disabled = disabled;
     next.classList.toggle('btn--primary', !quiet);
+    // Das Admin-Handy blättert hier, denn nur der Bildschirm weiß, bei welcher Regel oder welchem Preis er ist. Was vor dem Öffnen war, zählt nicht.
+    showDeal(s);
+    const turn = pressed !== null && s.pressed > pressed;
+    pressed = s.pressed;
+    if (turn) send(forward);
   };
   const send = async (work) => { try { await work(); } catch (err) { toast(t(err.message), { kind: 'error' }); } };
 
