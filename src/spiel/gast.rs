@@ -18,7 +18,7 @@ use bauhaus_kit::{limit::{client_ip, Limit}, AppError, AppResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Draft, Game, Penalty, Phase, Player, AVATARS, STAKES}, new_token, now, Spiele};
+use super::{logik::{Command, Draft, Game, Penalty, Phase, Player, AVATARS, STAKES}, new_token, now, Spiele};
 
 const COOKIE: &str = "quiz_mit";
 // Auf der Party hängen alle im selben WLAN und haben damit dieselbe Adresse: Die Grenzen gelten für 20 Handys zusammen.
@@ -50,6 +50,8 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/joker", post(joker))
         .route("/mit/api/urteil", post(vote))
         .route("/mit/api/erledigt", post(done))
+        .route("/mit/api/admin", post(remote))
+        .route("/mit/api/spickzettel", get(peek))
         .route("/mit/api/wette", post(bet))
         .route("/mit/api/reaktion", post(react))
         .merge(super::freigabe::guest_routes())
@@ -409,6 +411,26 @@ async fn done(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Jso
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct RemoteInput {
+    step: u32,
+    #[serde(flatten)]
+    command: Command,
+}
+
+/// Alles, was das Admin-Handy steuert.
+async fn remote(State(spiele): State<Spiele>, headers: HeaderMap, Json(input): Json<RemoteInput>) -> AppResult<StatusCode> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.change(&code, |g| g.command(&token, input.step, input.command, now()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Was als Nächstes kommt, ohne die Lösung. Nur auf Wunsch und nur am Admin-Handy.
+async fn peek(State(spiele): State<Spiele>, headers: HeaderMap) -> AppResult<Json<Value>> {
+    let (code, token) = signed_in(&spiele, &headers)?;
+    spiele.read(&code, |g| Some(g.check_admin(&token).map(|_| Json(g.cheat_sheet())))).ok_or(AppError::NotFound)?
+}
+
 /// Wer nicht (mehr) mitspielt, bekommt nur das Ereignis `weg`. Ein Fehlerstatus sähe im Browser aus wie ein Netzausfall.
 async fn live(State(spiele): State<Spiele>, headers: HeaderMap) -> Response {
     let Ok((code, token)) = signed_in(&spiele, &headers) else { return spiele.live(String::new(), None, |_| None) };
@@ -416,12 +438,17 @@ async fn live(State(spiele): State<Spiele>, headers: HeaderMap) -> Response {
     spiele.live(code, Some(online), move |g| g.by_token(&token).map(|p| view(g, p)))
 }
 
+fn face(p: &Player) -> Value {
+    json!({ "id": p.id, "name": p.name, "avatar": p.avatar, "image": p.image })
+}
+
 /// Was ein Handy sieht: nur das Eigene, die Lösung erst, wenn die Frage geschlossen ist.
 fn view(g: &Game, p: &Player) -> Value {
     let mut out = json!({
         "name": g.name, "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused,
         "sips": g.sips(), "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": p.alcohol, "score": p.score, "rank": g.rank(p), "of": g.players.len(), "team": p.team },
-        "reactions": g.rules.reactions, "mate": g.mate(p.id).and_then(|id| g.player(id)).map(|m| &m.name),
+        "admin": g.is_admin(p).then(|| json!({ "deal": g.can_deal(), "players": g.players.iter().filter(|o| o.id != p.id).map(face).collect::<Vec<_>>() })),
+        "extra": g.remote.extra, "deal": g.remote.deal.as_ref().and_then(|d| d.for_player(p.id)), "reactions": g.rules.reactions, "mate": g.mate(p.id).and_then(|id| g.player(id)).map(|m| &m.name),
     });
     if matches!(g.phase, Phase::Daumen | Phase::Duellende | Phase::Prost | Phase::Rangliste) {
         out["me"]["sips_now"] = json!(p.sips_now);

@@ -54,6 +54,7 @@
 .phone-clock { font-family: var(--font-display); font-size: clamp(5rem, 28vw, 10rem); /* kit-ok: Countdown zu Mitternacht */ font-weight: 900; font-variant-numeric: tabular-nums; }
 .phone-clock.is-over { font-size: var(--title-lg); }
 
+.deal-line { padding-block: var(--space-3); background: var(--red); color: var(--on-color); font-size: var(--text-lg); }
 .house-rule { padding-block: var(--space-2); background: var(--yellow); color: var(--on-yellow); font-size: var(--text-sm); }
 .number-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-2); }
 .guess { font-size: var(--title-sm); font-weight: 700; }
@@ -74,8 +75,16 @@
 .team-tag { padding: 2px var(--space-2); border-radius: var(--radius-sm); font-weight: 700; }
 .proof-row { margin-top: var(--space-6); }
 /* Die Emojis kleben unten am Rand, mit Platz für den Balken des iPhones. */
-.react-bar { position: fixed; inset: auto 0 0; z-index: var(--z-sticky); border-top: 1px solid var(--line); background: var(--paper); padding-bottom: env(safe-area-inset-bottom); }
-body:has(.react-bar:not([hidden])) .main-shell::after { content: ''; display: block; height: 56px; }
+.bottom-bars { position: fixed; inset: auto 0 0; z-index: var(--z-sticky); background: var(--paper); padding-bottom: env(safe-area-inset-bottom); }
+.bottom-bars > div { border-top: 1px solid var(--line); }
+.bottom-bars:not(:has(> div:not([hidden]))) { display: none; }
+.admin-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); max-width: 560px; min-height: 64px; }
+.admin-row .btn { min-height: 48px; }
+/* Hinweise kommen über die Leisten, nicht darauf. */
+body:has([data-admin]:not([hidden])) .toast-stack { bottom: calc(136px + env(safe-area-inset-bottom)); }
+body:has([data-react]:not([hidden])) .main-shell::after { content: ''; display: block; height: 56px; }
+body:has([data-admin]:not([hidden])) .main-shell::after { content: ''; display: block; height: 64px; }
+body:has([data-admin]:not([hidden])):has([data-react]:not([hidden])) .main-shell::after { height: 120px; }
 .react-row { display: grid; grid-template-columns: repeat(6, 1fr); max-width: 560px; }
 .react { min-height: 56px; font-size: var(--title-sm); touch-action: manipulation; }
 .react:active { background: var(--surface); }

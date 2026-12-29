@@ -22,6 +22,7 @@ export function openMenu(state) {
     state.phase === 'lobby' && ['link', 'Link zum Mitspielen verschicken'],
     ['explain', 'Regeln'],
     ['players', 'Mitspieler'],
+    state.players.length && ['admin', 'Admin-Handy festlegen'],
     !state.paused && state.rules.midnight && ['trial', 'Countdown an Silvester ausprobieren'],
     ['cards', 'Karten bearbeiten'],
   ].filter(Boolean);
@@ -41,6 +42,7 @@ export function openMenu(state) {
     link: () => share(`${state.link}#${state.code}`, invitation(state)),
     explain: () => openModal({ title: 'So geht es', body: rulesList(state.rules) }),
     players: () => openPlayers(state),
+    admin: () => openAdmin(state),
     cards: () => { location.hash = '#/karten'; },
     end: async () => {
       if (await confirmDialog({ title: 'Spiel beenden?', message: 'Punkte, Fragen und Strafen dieses Spiels sind dann weg.', confirmLabel: 'Spiel beenden', danger: true })) await attempt(() => api.del('/api/spiel'));
@@ -110,6 +112,7 @@ const switches = [
   ['partners', 'Trinkpartner: Zwei Ausgeloste trinken bis zur nächsten Kategorie zusammen'],
   ['reactions', 'Emojis vom Handy fliegen über den großen Bildschirm'],
   ['proofs', 'Beweisfotos bei Pflicht, am Ende eine Diashow'],
+  ['admin_moves', 'Admin-Handy: wandert nach jeder Kategorie zum Nächsten'],
   ['midnight', 'Countdown an Silvester, drei Minuten vor Mitternacht'],
 ];
 
@@ -169,6 +172,26 @@ function openRules(state) {
     e.preventDefault();
     const body = Object.fromEntries([['rounds', rules.rounds], ...fields.map(([key]) => [key, Number(el(key).value)]), ...switches.map(([key]) => [key, el(key).checked])]);
     if (await attempt(() => api.put('/api/spiel/regeln', body))) modal.close();
+  });
+}
+
+/** Ein Mitspieler darf am eigenen Handy weiterschalten, der Bildschirm kann es trotzdem noch. */
+function openAdmin({ players, admin }) {
+  const modal = openModal({
+    title: 'Admin-Handy', size: 'small', focus: '#admin',
+    body: html`<form class="stack"><div class="field"><label for="admin">Wer steuert das Spiel am Handy?</label>
+        <select class="select" id="admin"><option value="">Niemand</option>${players.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select>
+        <p class="hint">Diese Person spielt normal mit und kann zusätzlich weiterschalten, Pause machen, mehr Zeit geben, etwas überspringen und einmal je Kategorie jemanden trinken lassen. Hier am Bildschirm geht es weiterhin auch. Gilt sofort, auch im laufenden Spiel.</p></div>
+      <div class="form-actions"><button class="btn btn--primary">Speichern</button></div></form>`,
+  });
+  const select = $('#admin', modal.el);
+  select.value = String(admin ?? '');
+  $('form', modal.el).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = select.value ? Number(select.value) : null;
+    if (!await attempt(() => api.put('/api/spiel/admin', { id }))) return;
+    modal.close();
+    toast(id ? `${players.find((p) => p.id === id).name} hat jetzt das Admin-Handy.` : 'Niemand hat mehr das Admin-Handy.');
   });
 }
 

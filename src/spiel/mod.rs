@@ -248,7 +248,7 @@ impl Spiele {
         Ok(())
     }
 
-    /// Zählt eine offene Verbindung des Spielers, bis der Rückgabewert verschwindet.
+    /// Zählt eine offene Verbindung des Spielers, bis der Rückgabewert verschwindet. Ohne Schlüssel ist es ein großer Bildschirm.
     fn connect(&self, code: &str, token: &str) -> Online {
         self.count(code, token, true);
         Online { spiele: self.clone(), code: code.into(), token: token.into() }
@@ -257,6 +257,11 @@ impl Spiele {
     fn count(&self, code: &str, token: &str, up: bool) {
         let mut games = self.lock();
         let Some(e) = games.get_mut(code) else { return };
+        if token.is_empty() {
+            let screens = &mut e.game.remote.screens;
+            *screens = if up { *screens + 1 } else { screens.saturating_sub(1) };
+            return;
+        }
         if let Some(p) = e.game.by_token_mut(token) {
             p.online = if up { p.online + 1 } else { p.online.saturating_sub(1) };
             e.changed.send_replace(());

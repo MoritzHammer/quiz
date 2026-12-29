@@ -940,3 +940,186 @@ test('Lange Antworten passen auf den Bildschirm und aufs Handy', async ({ page, 
   expect(errors).toEqual([]);
   for (const phone of phones) await phone.context().close();
 });
+
+test('Admin-Handy: Ein Mitspieler schaltet das ganze Quiz weiter', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  await page.request.put('/api/spiel/regeln', { data: { rounds: 2, per_player: 1, losers: 1, surprises: 0, bets: 0, partners: false, headlines: false, polls: false, estimates: false, teams: 2, seconds: 60 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const phones = [];
+  for (const name of ['Anna', 'Ben', 'Cem']) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+    await expect(phones.at(-1).getByRole('heading', { name: `Du bist dabei, ${name}` })).toBeVisible();
+  }
+  const [anna, ben] = phones;
+  const forward = anna.locator('[data-forward]');
+  await expect(forward).toBeHidden();
+  // Vergeben geht im laufenden Spiel, das Handy zeigt den Knopf sofort.
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Admin-Handy festlegen' }).click();
+  await page.getByLabel('Wer steuert das Spiel am Handy?').selectOption('Anna');
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(forward).toHaveText('Spiel starten');
+  await expect(anna.getByText(/^Du hast jetzt das Admin-Handy/)).toBeVisible();
+  await expect(ben.locator('[data-forward]')).toBeHidden();
+  expect((await ben.request.post('/mit/api/admin', { data: { step: 0, tun: 'weiter', paused: false } })).status()).toBe(409);
+  expect(await designProblems(anna)).toEqual([]);
+  await anna.screenshot({ path: test.info().outputPath('lobby.png') });
+  await forward.click();
+  await anna.getByRole('alertdialog').getByRole('button', { name: 'Jetzt starten' }).click();
+  // Die Regeln kommen einzeln, genau wie mit dem Knopf am Bildschirm.
+  await expect(page.locator('.rule:not([hidden])')).toHaveCount(1);
+  const first = await page.locator('.rule:not([hidden]) strong').innerText();
+  await forward.click();
+  await expect(page.locator('.rule:not([hidden]) strong')).not.toHaveText(first);
+  const rules = await page.locator('.rule').count();
+  for (let i = 0; i < rules - 1; i++) {
+    await expect(page.locator('.rule').nth(i + 1)).toBeVisible();
+    await forward.click();
+  }
+  await expect(page.getByRole('heading', { name: 'Die Teams' })).toBeVisible();
+  await forward.click();
+  // Solange Anna selbst schreibt, ist der Knopf weg.
+  await expect(anna.getByText('Schritt 1 von 2')).toBeVisible();
+  await expect(forward).toBeHidden();
+  const write = async (phone) => {
+    await phone.request.post('/mit/api/frage', { data: { slot: 0, title: 'Wer?', options: ['1', '2', '3', '4'], correct: 0 } });
+    expect((await phone.request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Hüpf' } })).status()).toBe(204);
+  };
+  await write(anna);
+  await expect(forward).toHaveText('Spielphase starten');
+  await forward.click();
+  await expect(anna.getByRole('alertdialog')).toContainText('Noch nicht fertig: Ben, Cem');
+  await anna.getByRole('alertdialog').getByRole('button', { name: 'Abbrechen' }).click();
+  await write(ben);
+  await write(phones[2]);
+  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
+  await anna.reload();
+  await expect(anna.locator('.writers')).toContainText('Fertig (3)');
+  // Pause vom Bildschirm, weiter vom Handy.
+  await page.request.post('/api/spiel/pause', { data: { on: true } });
+  await expect(forward).toHaveText('Weiterspielen');
+  await forward.click();
+  await expect(forward).toHaveText('Spielphase starten');
+  await forward.click();
+  await expect(page.getByText(/^Kategorie 1 von/)).toBeVisible();
+  // Bis zur Siegerehrung nur noch mit Annas Handy.
+  const body = page.locator('[data-body]');
+  const seen = new Set();
+  for (let i = 0; i < 150 && await page.getByRole('heading', { name: /gewinn/ }).count() === 0; i++) {
+    seen.add(await body.innerText());
+    if (i === 3) { expect(await designProblems(anna)).toEqual([]); await anna.screenshot({ path: test.info().outputPath('spiel.png') }); }
+    const mine = anna.locator('#view-root').locator('[data-answer]:enabled, [data-choose="trinken"], [data-done]').locator('visible=true').first();
+    if (await forward.isVisible()) { if (await forward.isEnabled()) await forward.click({ timeout: 1000 }).catch(() => {}); } else if (await mine.isVisible()) await mine.click({ timeout: 1000 }).catch(() => {});
+    await page.waitForTimeout(300);
+  }
+  await expect(page.getByRole('heading', { name: /gewinn/ })).toBeVisible();
+  await expect(forward).toBeHidden();
+  expect([...seen].some((s) => /im Schnitt/i.test(s)), 'Teamstand gezeigt').toBe(true);
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+  await page.request.delete('/api/spiel');
+});
+
+test('Admin-Handy als Fernbedienung: mehr Zeit, überspringen, Spickzettel, trinken lassen, abgeben', async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: {} });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  expect((await page.request.put('/api/spiel/regeln', { data: { rounds: 2, per_player: 2, losers: 1, surprises: 0, bets: 0, partners: false, headlines: false, polls: false, estimates: true, seconds: 30 } })).status()).toBe(204);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  const phones = [];
+  for (const name of ['Anna', 'Ben', 'Cem']) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+    await expect(phones.at(-1).getByRole('heading', { name: `Du bist dabei, ${name}` })).toBeVisible();
+  }
+  const [anna, ben] = phones;
+  const next = page.locator('[data-next]');
+  await next.click();
+  while (!await page.getByRole('heading', { name: 'Denkt euch was aus' }).isVisible()) { await next.click(); await page.waitForTimeout(150); }
+  for (const [n, phone] of phones.entries()) {
+    for (const slot of [0, 1]) expect((await phone.request.post('/mit/api/frage', { data: { slot, title: `Zahl ${n}${slot}?`, options: [], correct: 0, number: { value: 4711, unit: 'kg' } } })).status()).toBe(204);
+    await phone.request.post('/mit/api/strafen', { data: { truth: 'Warum?', dare: 'Hüpf' } });
+  }
+  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
+  await page.request.put('/api/spiel/admin', { data: { id: 1 } });
+  await next.click();
+  await expect(page.getByText(/^Kategorie 1 von/)).toBeVisible();
+  const menu = async (who, name) => {
+    await who.locator('[data-remote]').click();
+    await who.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+  };
+  // Der Spickzettel zeigt die nächste Frage, nie die Lösung.
+  await expect(anna.getByText(/^Neue Kategorie/)).toBeVisible();
+  await menu(anna, 'Spickzettel zeigen');
+  await expect(anna.getByRole('dialog')).toContainText(/Zahl \d\d\?/);
+  await expect(anna.getByRole('dialog')).toContainText('Schätzfrage');
+  await expect(anna.getByRole('dialog')).not.toContainText('4711');
+  expect((await ben.request.get('/mit/api/spickzettel')).status()).toBe(409);
+  expect(await designProblems(anna)).toEqual([]);
+  await anna.screenshot({ path: test.info().outputPath('spickzettel.png') });
+  await anna.keyboard.press('Escape');
+  await anna.locator('[data-forward]').click();
+  // Mehr Zeit: Die Uhr springt, Eingetipptes bleibt stehen.
+  const typing = await (async () => { for (;;) for (const p of phones) if (await p.locator('#guess:enabled').count()) return p; })();
+  await typing.locator('#guess').fill('12');
+  const clock = page.locator('.stage-seconds').first();
+  const before = Number(await clock.innerText());
+  await menu(anna, '10 Sekunden mehr Zeit');
+  await expect.poll(async () => Number(await clock.innerText())).toBeGreaterThan(before + 5);
+  await expect(typing.locator('#guess')).toHaveValue('12');
+  await anna.locator('[data-remote]').click();
+  await expect(anna.getByRole('dialog').getByRole('button', { name: 'Frage überspringen' })).toBeVisible();
+  await expect(anna.getByRole('dialog').getByRole('button', { name: 'Jemanden trinken lassen' })).toHaveCount(0);
+  expect(await designProblems(anna)).toEqual([]);
+  await anna.screenshot({ path: test.info().outputPath('menue.png') });
+  await anna.keyboard.press('Escape');
+  await menu(anna, 'Pause');
+  await expect(page.getByRole('heading', { name: 'Pause' })).toBeVisible();
+  await anna.locator('[data-forward]').click();
+  const title = await page.locator('.stage-question').innerText();
+  await menu(anna, 'Frage überspringen');
+  await expect(page.locator('[data-body]')).not.toContainText(title);
+  // Zur nächsten Auswertung, dort darf Anna jemanden trinken lassen.
+  while (!await page.locator('.stage-question').isVisible()) { await next.click(); await page.waitForTimeout(150); }
+  await next.click();
+  await expect(page.getByRole('heading', { name: '4.711 kg' })).toBeVisible();
+  await expect(anna.locator('.verdict')).toBeVisible();
+  await menu(anna, 'Jemanden trinken lassen');
+  await anna.getByRole('dialog').getByRole('button', { name: 'Ben' }).click();
+  await expect(page.locator('.deal')).toContainText('Anna bestimmt');
+  await page.screenshot({ path: test.info().outputPath('trinken.png') });
+  await expect(ben.locator('[data-deal]')).toContainText('Anna bestimmt:');
+  expect(await designProblems(ben)).toEqual([]);
+  await ben.screenshot({ path: test.info().outputPath('ben.png') });
+  await expect(anna.locator('[data-deal]')).toBeHidden();
+  await anna.locator('[data-remote]').click();
+  await expect(anna.getByRole('dialog').getByRole('button', { name: 'Spickzettel zeigen' })).toBeVisible();
+  await expect(anna.getByRole('dialog').getByRole('button', { name: 'Jemanden trinken lassen' })).toHaveCount(0);
+  await anna.keyboard.press('Escape');
+  await expect(page.locator('.deal')).toHaveCount(0, { timeout: 10_000 });
+  // Abgeben: Annas Knöpfe sind weg, Bens da.
+  await menu(anna, 'Admin-Handy abgeben');
+  await anna.getByRole('dialog').getByRole('button', { name: 'Ben' }).click();
+  await expect(anna.locator('[data-remote]')).toBeHidden();
+  await expect(ben.locator('[data-remote]')).toBeVisible();
+  await expect(ben.getByText(/^Du hast jetzt das Admin-Handy/)).toBeVisible();
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+  await page.request.delete('/api/spiel');
+});

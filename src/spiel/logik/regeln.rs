@@ -52,11 +52,13 @@ pub struct Rules {
     pub proofs: bool,
     /// Jeder lädt ein Foto zu einer Schlagzeile hoch, die anderen geben zwischen den Fragen Daumen hoch oder runter.
     pub headlines: bool,
+    /// Das Admin-Handy wandert nach jeder Kategorie zum Nächsten.
+    pub admin_moves: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, polls: true, surprises: 5, duels: true, events: true, partners: true, bets: 1, reactions: true, teams: 0, proofs: false, headlines: true }
+        Self { rounds: 10, per_player: 2, questions: 0, losers: 2, sips: 2, rest_sips: 1, seconds: 15, vote: true, joker: true, finale: true, prizes: true, midnight: true, early: false, estimates: true, polls: true, surprises: 5, duels: true, events: true, partners: true, bets: 1, reactions: true, teams: 0, proofs: false, headlines: true, admin_moves: false }
     }
 }
 

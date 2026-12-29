@@ -27,6 +27,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Schätzfragen:** Statt Antworten zur Auswahl ist eine Zahl gesucht. Wer am nächsten dran ist, bekommt die meisten Punkte, wer am weitesten daneben liegt, trinkt.
 - **Überraschungen:** Zwischendurch kommt ein Duell im Schnelltippen, eine Runde für alle, eine Regel für zehn Minuten oder doppelte Strafen.
 - **Abstimmungen:** „Wer von uns würde am ehesten …?“ Alle wählen jemanden aus der Runde. Wer die meisten Stimmen bekommt, trinkt und kassiert 500 Punkte.
+- **Admin-Handy:** Im Menü unter „Admin-Handy festlegen“ bekommt ein Mitspieler die Fernbedienung, auch mitten im Spiel. Damit geht Weiterschalten, Pause, zehn Sekunden mehr Zeit, Überspringen und einmal je Kategorie jemanden trinken lassen. Einen Spickzettel gibt es auf Knopfdruck, ohne Lösung. Die Rolle lässt sich abgeben oder wandert auf Wunsch nach jeder Kategorie weiter.
 - **Trinkpartner:** Je Kategorie werden zwei ausgelost. Trinkt einer, trinkt der andere mit.
 - **Wetten:** Vor der letzten Frage jeder Kategorie, auf Wunsch vor jeder, setzt man Punkte darauf, dass man richtig liegt.
 - **Emojis:** Vom Handy geschickt, steigen sie am Rand des großen Bildschirms auf.

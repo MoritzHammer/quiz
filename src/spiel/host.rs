@@ -25,6 +25,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/weiter", post(next))
         .route("/spiel/strafe", post(choose))
         .route("/spiel/pause", post(pause))
+        .route("/spiel/admin", put(admin))
         .route("/spiel/spieler/{id}", delete(kick))
         .route("/spiel/spieler/{id}/frei", post(release))
         .route("/spiel/qr.svg", get(qr))
@@ -147,6 +148,17 @@ async fn pause(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Jso
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct Admin {
+    id: Option<u32>,
+}
+
+/// Dieser Mitspieler darf am Handy weiterschalten. Geht auch mitten im Spiel.
+async fn admin(State(spiele): State<Spiele>, user: CurrentUser, Json(input): Json<Admin>) -> AppResult<StatusCode> {
+    spiele.change(&own(&spiele, &user)?, |g| g.set_admin(input.id))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Handy leer oder verloren: Der Platz wird frei, damit ein anderes Handy damit weiterspielen kann.
 async fn release(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<u32>) -> AppResult<StatusCode> {
     let token = new_token()?;
@@ -179,7 +191,8 @@ async fn qr(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMap)
 async fn live(State(spiele): State<Spiele>, user: CurrentUser, headers: HeaderMap) -> Response {
     let link = format!("{}/mit", base_url(&spiele.kit.config, &headers));
     let code = spiele.code_of(user.id).unwrap_or_default();
-    spiele.live(code, None, move |g| Some(view(g, &link)))
+    let open = spiele.connect(&code, "");
+    spiele.live(code, Some(open), move |g| Some(view(g, &link)))
 }
 
 /// Wer gerade trinkt oder eine kleine Aufgabe bekommt.
@@ -204,6 +217,7 @@ fn view(g: &Game, link: &str) -> Value {
         "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
+        "admin": g.remote.admin, "pressed": g.remote.pressed, "extra": g.remote.extra, "deal": g.remote.deal,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();
