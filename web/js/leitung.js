@@ -8,6 +8,7 @@ import { here } from '/mit/platz.js';
 import { sipsText } from '/mit/worte.js';
 import { duration, played, rulesList } from './regeln.js';
 import { openLook } from './aussehen.js';
+import { openPin } from './pin.js';
 import { openCountdown } from './countdown.js';
 import { openSets } from './saetze.js';
 import { openArchive } from './archiv.js';
@@ -24,6 +25,7 @@ export function openMenu(current) {
     document.fullscreenEnabled && ['full', full ? 'Vollbild beenden' : 'Vollbild'],
     !state.paused && state.phase !== 'ende' && ['pause', 'Pause'],
     state.phase !== 'ende' && ['name', 'Name ändern'],
+    state.phase !== 'ende' && ['pin', 'Mit PIN beitreten lassen'],
     state.phase !== 'ende' && ['look', 'Farbe und Logo'],
     state.phase === 'lobby' && ['categories', 'Kategorien aussuchen'],
     state.phase === 'lobby' && ['rules', 'Einstellungen'],
@@ -49,6 +51,7 @@ export function openMenu(current) {
     pause: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true })),
     trial: () => attempt(() => api.post(here('/api/spiel/pause'), { on: true, trial: true })),
     name: () => openName(state),
+    pin: () => openPin(state, attempt),
     look: () => openLook(state, attempt),
     sets: () => attempt(() => openSets(current, attempt)),
     countdown: () => openCountdown(state, attempt),

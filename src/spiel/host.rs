@@ -23,6 +23,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/live", get(live))
         .route("/spiel/regeln", put(rules))
         .route("/spiel/name", put(rename))
+        .route("/spiel/pin", put(set_pin))
         .route("/spiel/farbe", put(paint))
         .route("/spiel/logo", post(logo).delete(drop_logo).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
         .route("/spiel/countdown", put(countdown))
@@ -122,6 +123,17 @@ struct Name {
 
 async fn rename(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Name>) -> AppResult<StatusCode> {
     spiele.change(&code, |g| g.rename(&input.name))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Pin {
+    pin: String,
+}
+
+async fn set_pin(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Pin>) -> AppResult<StatusCode> {
+    let id = new_token()?;
+    spiele.change(&code, |g| g.set_pin(&input.pin, id))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -298,7 +310,7 @@ fn view(g: &Game, link: &str) -> Value {
         .collect();
     let (round, rounds) = g.round();
     let mut out = json!({
-        "code": g.code, "name": g.name, "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
+        "code": g.code, "name": g.name, "pin": g.aushang.as_ref().map(|a| &a.pin), "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "lang": g.lang, "written": (0..g.categories.len()).map(|i| g.written(i)).sum::<usize>(), "stock": g.stock.iter().map(|s| json!({ "id": s.id, "count": s.questions.len() })).collect::<Vec<_>>(), "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
         "admin": g.remote.admin, "pressed": g.remote.pressed, "extra": g.remote.extra, "deal": g.remote.deal,

@@ -2,6 +2,7 @@
 //! Neustart mitten in der Party nichts kostet.
 
 pub mod archiv;
+pub mod aushang;
 pub mod freigabe;
 pub mod gast;
 pub mod host;
@@ -271,6 +272,8 @@ impl Spiele {
         }
         if games.contains_key(&game.code) {
             game.code = free_code(&games)?;
+            // Das andere Quiz kann noch mit derselben Nummer in der Liste stehen.
+            game.aushang = None;
         }
         let code = game.code.clone();
         games.insert(code.clone(), Entry::new(game, true, now(), now()));

@@ -763,6 +763,45 @@ test('Jedes Quiz hat seinen Namen, am Bildschirm und am Handy', async ({ page, b
   await page.request.delete('/api/spiel');
 });
 
+test('Mit PIN aus der Liste der laufenden Quizze beitreten', async ({ page, browser, baseURL }) => {
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  await page.request.post('/api/spiel', { data: { name: 'Annas Abend' } });
+  await page.goto('/#/');
+  const code = await page.locator('.stage-code').innerText();
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await page.getByRole('button', { name: 'Mit PIN beitreten lassen' }).click();
+  await page.getByLabel(/^PIN/).fill('4711');
+  expect(await designProblems(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Beitreten geht jetzt mit der PIN 4711.')).toBeVisible();
+
+  const errors = [];
+  const context = await browser.newContext({ ...PHONE, baseURL });
+  const phone = await context.newPage();
+  phone.on('pageerror', (e) => errors.push(String(e)));
+  const list = await (await phone.request.get('/mit/api/aushang')).text();
+  expect(list).not.toContain(code);
+  await phone.goto(list.match(/href="([^"]+)"/)[1]);
+  await expect(phone.getByRole('heading', { name: 'Annas Abend' })).toBeVisible();
+  expect(await designProblems(phone)).toEqual([]);
+  await phone.getByLabel('PIN').fill('0000');
+  await phone.getByRole('button', { name: 'Weiter' }).click();
+  await expect(phone.getByText('Diese PIN stimmt nicht.')).toBeVisible();
+  await phone.getByLabel('PIN').fill('4711');
+  await phone.getByRole('button', { name: 'Weiter' }).click();
+  await phone.getByRole('button', { name: 'Alles klar' }).click();
+  await phone.getByLabel('Dein Name').fill('Dora');
+  await phone.getByRole('button', { name: 'Mitspielen' }).click();
+  await expect(phone.getByRole('heading', { name: 'Du bist dabei, Dora' })).toBeVisible();
+  await page.request.delete('/api/spiel');
+  await phone.goto('/mit/pin.html#weg');
+  await expect(phone.getByRole('heading', { name: 'Nicht mehr da' })).toBeVisible();
+  expect(await designProblems(phone)).toEqual([]);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('Zwei Quizze gleichzeitig, ein Handy sitzt in beiden', async ({ page, browser, baseURL }) => {
   await page.goto('/#/karten');
   await page.request.delete('/api/spiel');

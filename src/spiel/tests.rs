@@ -545,3 +545,38 @@ async fn sichert_von_selbst_und_vor_allem_was_etwas_loescht() {
     spiele.tick(now() + 2 * KEEP_MS).await.unwrap();
     assert_eq!((spiele.code_of(1), count("beendet").await.unwrap()), (None, 1));
 }
+
+#[tokio::test]
+async fn aushang_nennt_nie_code_oder_pin() {
+    let (_, app, _, spiele) = crate::build(config("aushang")).await.unwrap();
+    call(&app, "alice", "POST", "/api/spiel", Some(json!({ "name": "<b>Annas</b> \"Quiz\"" }))).await;
+    let code = spiele.code_of(1).unwrap();
+    let list = || spiele.notices("https://quiz.example.org");
+    let set = |user: &'static str, pin: &'static str| call(&app, user, "PUT", "/api/spiel/pin", Some(json!({ "pin": pin })));
+    assert_eq!(list(), "", "ohne PIN steht nichts da");
+    for wrong in ["123", "123456789", "12a4"] { assert_eq!(set("alice", wrong).await.0, 400); }
+    assert_eq!(set("bob", "4711").await.0, 404, "fremdes Quiz");
+    assert_eq!(set("alice", "4711").await.0, 204);
+    let id = spiele.read(&code, |g| g.listed().map(|a| a.id.clone())).unwrap();
+    let html = list();
+    assert!(html.contains(&format!("https://quiz.example.org/mit/pin.html#{id}")) && html.contains("&lt;b&gt;Annas&lt;/b&gt; &quot;Quiz&quot;"), "{html}");
+    assert!(!html.contains("<b>") && !html.contains(&code) && !html.contains("4711"), "{html}");
+
+    let path = format!("/mit/api/aushang/{id}");
+    let about = raw(&app, "", "GET", &path, None).await.1.to_string();
+    assert!(!about.contains(&code) && !about.contains("4711"), "{about}");
+    let enter = |pin: &'static str| raw(&app, "", "POST", &path, Some(json!({ "pin": pin })));
+    assert_eq!(enter("4711").await.1["code"], json!(code));
+    // Eine andere PIN ändert die Adresse in der Liste nicht.
+    assert_eq!(set("alice", "0815").await.0, 204);
+    assert_eq!(enter("0815").await.0, 200);
+    for _ in 0..30 { assert_eq!(enter("4711").await.0, 400); }
+    assert_eq!(enter("0815").await.0, 429, "raten lohnt sich nicht");
+    // Zu Ende oder ohne PIN: weg aus der Liste.
+    spiele.change(&code, |g| { g.phase = logik::Phase::Ende; Ok(()) }).unwrap();
+    assert_eq!(list(), "");
+    spiele.change(&code, |g| { g.phase = logik::Phase::Frage; Ok(()) }).unwrap();
+    assert!(list().contains("Läuft"));
+    assert_eq!(set("alice", "").await.0, 204);
+    assert_eq!((list().as_str(), raw(&app, "", "GET", &path, None).await.0), ("", 404));
+}

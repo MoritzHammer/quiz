@@ -54,6 +54,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/wette", post(bet))
         .route("/mit/api/reaktion", post(react))
         .merge(super::freigabe::guest_routes())
+        .merge(super::aushang::guest_routes())
         .layer(DefaultBodyLimit::max(4096))
         // Das Handy verkleinert das Foto vor dem Senden.
         .merge(Router::new().route("/mit/api/bild", post(upload)).route("/mit/api/foto", post(photo)).route("/mit/api/beweis/{step}", post(prove)).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
