@@ -22,6 +22,8 @@ impl Game {
         }
         self.step = step;
         self.remote.screens = before.remote.screens;
+        // Die PIN von jetzt gilt weiter, auch wenn sie erst nach der Sicherung kam oder ging.
+        self.aushang.clone_from(&before.aushang);
         self.remote.pressed = before.remote.pressed;
         for p in &mut self.players {
             p.online = before.by_token(&p.token).map_or(0, |b| b.online);

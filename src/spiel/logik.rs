@@ -6,6 +6,7 @@
 
 mod abstimmung;
 mod admin;
+mod aushang;
 mod frage;
 mod gemeinsam;
 mod kategorien;
@@ -344,6 +345,8 @@ pub struct Game {
     /// Das Admin-Handy.
     #[serde(default)]
     pub remote: Remote,
+    #[serde(default)]
+    pub aushang: Option<aushang::Aushang>,
     dares: Vec<Dare>,
     next_id: u32,
 }
@@ -382,7 +385,7 @@ impl Game {
             code, user_id, rules, phase: Phase::Lobby, step: 0, categories, questions: Vec::new(), index: 0, opens_at: 0, ends_at: 0,
             name: String::new(), players: Vec::new(), victims: Vec::new(), choice: None, votes: Vec::new(), failed: false,
             passed_by: None, paused: None, midnight: None, wish: String::new(), occasion: String::new(), lang: Lang::De, color: String::new(), logo: None, stock: Vec::new(), duel: Vec::new(), event: None, house_rule: None, doubled: false, calm: 0, recap: None, recap_saved: false,
-            pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, remote: Remote::default(), dares, next_id: 1,
+            pair: Vec::new(), proofs: Vec::new(), headlines: Vec::new(), spotlight: None, reactions: Vec::new(), reacted: 0, remote: Remote::default(), aushang: None, dares, next_id: 1,
         }
     }
 

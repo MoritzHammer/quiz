@@ -51,6 +51,12 @@ export const WORDS = {
   'gibt es eine kleine Aufgabe': 'you get a little task',
 
   // Beitreten
+  'PIN eingeben': 'Enter the PIN',
+  'Die PIN bekommst du von der Person, die das Quiz leitet.': 'Ask the person running the quiz for the PIN.',
+  'Diese PIN stimmt nicht.': 'That PIN is wrong.',
+  'Zu viele Anfragen. Bitte versuch es später noch einmal.': 'Too many attempts. Please try again later.',
+  'Nicht mehr da': 'No longer here',
+  'Dieses Quiz ist vorbei oder steht nicht mehr in der Liste.': 'This quiz is over or no longer listed.',
   'Mitspielen': 'Join in',
   'Code vom Bildschirm': 'Code on the screen',
   'Ich bin schon dabei': 'I already joined',

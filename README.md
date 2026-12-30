@@ -19,6 +19,7 @@ Ein Partyspiel wie Kahoot, nur dass Fragen und Strafen von den Gästen kommen. E
 - **Farbe und Logo:** Im Menü für jedes Quiz einstellbar, für den Bildschirm und alle Handys.
 - **Fragen wiederverwenden:** Im Menü unter „Gespeicherte Fragen“ aufheben und in ein anderes Quiz mitnehmen, auf Wunsch ganz ohne neue Fragen.
 - **Ganz ohne Trinken:** Ein Schalter in den Einstellungen macht aus allen Schlucken kleine Aufgaben, auch in den Texten.
+- **Mit PIN beitreten:** Im Menü eine PIN festlegen, dann steht das Quiz mit Namen in der Liste der laufenden Quizze, zum Beispiel auf der [Startseite](https://github.com/MoritzHammer/Landingpage). Wer darauf tippt und die PIN kennt, spielt mit. Ohne PIN erscheint es dort nicht.
 - **Eigener Name:** Jedes Quiz heißt, wie du willst, einstellbar beim Eröffnen und im Menü. Ohne Namen einfach „Quiz“.
 - **Kurz erklärt:** Beim ersten Öffnen des Links steht am Handy, wie es geht, passend zu den Einstellungen. Danach über das Fragezeichen oben.
 - **Schlagzeilen:** Zwischen den Fragen kommt immer wieder ein Foto mit seiner Überschrift auf den Bildschirm, alle anderen geben Daumen hoch oder runter. Hoch bringt 500 Punkte, runter kostet 500 und heißt trinken, bei Gleichstand wird nur getrunken. Die Überschriften stehen unter „Karten“, abschalten geht in den Einstellungen. Im Rückblick zum Teilen sind diese Fotos nicht.
