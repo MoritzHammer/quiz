@@ -3,7 +3,7 @@ services:
   quiz:
     # Fertiges Image, GitHub Actions baut es bei jedem Release. Feste Version, damit kein Update ungeplant
     # die Datenbank umstellt. Andere Version: QUIZ_VERSION setzen, z. B. latest.
-    image: ghcr.io/moritzhammer/quiz:${QUIZ_VERSION:-0.1.7}
+    image: ghcr.io/moritzhammer/quiz:${QUIZ_VERSION:-0.2.0}
     container_name: quiz
     restart: unless-stopped
     ports:
