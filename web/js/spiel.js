@@ -4,11 +4,12 @@ import { $, render } from '/kit/js/dom.js';
 import { banner } from '/kit/js/shell.js';
 import { toast } from '/kit/js/ui.js';
 import { live, painter, serverNow, stayAwake, timing } from '/mit/live.js';
-import { newYear } from './countdown.js';
+import { newYear } from '/mit/countdown.js';
 import { archiveLink } from './archiv.js';
-import { openMenu, pickCategories, recapList, share } from './leitung.js';
+import { openMenu, recapList } from './leitung.js';
+import { pickCategories, share } from '/mit/steuern.js';
 import { pauseView, phases } from './phasen.js';
-import { play, unlock } from './ton.js';
+import { isLoud, play, setLoud, unlock } from './ton.js';
 import { showLook } from '/mit/look.js';
 import { quizName, showName } from '/mit/name.js';
 import { here, setCode } from '/mit/platz.js';
@@ -97,11 +98,12 @@ function stage({ root, signal }, onGone) {
   const stop = new AbortController();
   signal.addEventListener('abort', () => stop.abort());
   let state = null;
-  let pressed = null;
+  let counts = null;
   render(root, html`<div class="stage"><div class="stage-body" data-body></div><div class="stage-bar">
     <button type="button" class="btn" data-menu>Menü</button><span class="stage-name" data-name></span>
+    <button type="button" class="btn stage-back" data-back hidden></button>
     <button type="button" class="btn btn--primary stage-next" data-next></button></div></div>`);
-  const [body, next] = ['[data-body]', '[data-next]'].map((sel) => $(sel, root));
+  const [body, next, back] = ['[data-body]', '[data-next]', '[data-back]'].map((sel) => $(sel, root));
   const paint = painter(body);
   const fly = flyer($('.stage', root));
   const showDeal = dealer($('.stage', root));
@@ -120,7 +122,12 @@ function stage({ root, signal }, onGone) {
     render($('[data-name]', root), s.phase === 'lobby' ? html`` : html`${s.logo ? html`<img src="/mit/bild/${s.logo}" alt="">` : ''}<span>${s.name}</span>`);
     const { page, parts, more = '', next: label, disabled = false, quiet = false, after, update } = view(s);
     // Nach einer Pause hat die Frage neue Zeiten und wird neu gezeichnet.
-    if (paint([s.step, more, s.paused?.at, s.paused?.until, timing(s)].join('|'), page, parts)) { after?.(body); scrollTo(0, 0); }
+    if (paint([s.step, more, s.paused?.at, s.paused?.until, timing(s)].join('|'), page, parts)) {
+      // Wer zurückgeht, landet auf der letzten Karte, nicht wieder ganz vorn.
+      if (s.landed) turns().forEach((card, i, all) => { card.hidden = i < all.length - 1; });
+      after?.(body);
+      scrollTo(0, 0);
+    }
     update?.(body);
     // Während einer Frage soll nichts vom Lesen ablenken.
     fly(s.reactions ?? [], s.players, s.phase === 'frage');
@@ -130,16 +137,36 @@ function stage({ root, signal }, onGone) {
     next.classList.toggle('btn--primary', !quiet);
     // Das Admin-Handy blättert hier, denn nur der Bildschirm weiß, bei welcher Regel oder welchem Preis er ist. Was vor dem Öffnen war, zählt nicht.
     showDeal(s);
-    const turn = pressed !== null && s.pressed > pressed;
-    pressed = s.pressed;
-    if (turn) send(forward);
+    const was = counts;
+    counts = { pressed: s.pressed, pulled: s.pulled, sound: s.sound };
+    if (was && s.sound > was.sound) { setLoud(!isLoud()); toast(isLoud() ? t('Ton an') : t('Ton aus')); }
+    if (was && s.pressed > was.pressed) send(forward);
+    if (was && s.pulled > was.pulled) send(backward);
+    showBack();
   };
   const send = async (work) => { try { await work(); } catch (err) { toast(t(err.message), { kind: 'error' }); } };
 
+  const turns = () => [...body.querySelectorAll('[data-turn]')];
+  /** Regeln und Preise kommen einzeln, damit man sie vorlesen kann. Sagt, ob es in dieser Richtung noch eine Karte gab. */
+  const flip = (by) => {
+    const cards = state.paused ? [] : turns();
+    const at = cards.findIndex((card) => !card.hidden);
+    if (at < 0 || !cards[at + by]) return false;
+    cards[at].hidden = true;
+    cards[at + by].hidden = false;
+    return true;
+  };
+  const showBack = () => {
+    back.textContent = t('Zurück');
+    back.hidden = !state.back && (state.paused || !(turns().findIndex((card) => !card.hidden) > 0));
+  };
+  const backward = async () => {
+    if (flip(-1)) { showBack(); return; }
+    if (state.back) await api.post(here('/api/spiel/zurueck'), { step: state.step });
+  };
+
   const forward = async () => {
-    // Regeln und Preise kommen einzeln, damit man sie vorlesen kann.
-    const turn = $('[data-turn]:not([hidden])', body);
-    if (!state.paused && turn?.nextElementSibling) { turn.hidden = true; turn.nextElementSibling.hidden = false; if (state.phase === 'preise') play('solution'); return; }
+    if (flip(1)) { if (state.phase === 'preise') play('solution'); showBack(); return; }
     const { step, paused } = state;
     if (paused) {
       const early = paused.until > serverNow() && !paused.trial;
@@ -156,6 +183,7 @@ function stage({ root, signal }, onGone) {
     const btn = e.target.closest('button');
     if (!btn || !state) return;
     if (btn === next) send(forward);
+    if (btn === back) send(backward);
     if (btn.dataset.choose) send(() => api.post(here('/api/spiel/strafe'), { step: state.step, kind: btn.dataset.choose }));
     if (btn.matches('[data-menu]')) openMenu(() => state);
   }, { signal: stop.signal });

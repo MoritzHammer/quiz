@@ -5,7 +5,7 @@ import { writers } from '/mit/fertig.js';
 import { countdown, untilMidnight } from '/mit/live.js';
 import { confetti, finale } from './rangliste.js';
 import { either, sipsText } from '/mit/worte.js';
-import { rulesList } from './regeln.js';
+import { rulesList } from '/mit/regeln.js';
 import { groupPhases } from './runde.js';
 import { headlinePhases } from './schlagzeile.js';
 import { play } from './ton.js';

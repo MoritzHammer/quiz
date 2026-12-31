@@ -56,3 +56,14 @@ img.face { overflow: hidden; }
 .logo-line { fill: none; stroke: currentColor; stroke-width: 5.6; }
 .logo-line--red { stroke: var(--red); }
 .logo-line--blue { stroke: var(--blue); }
+
+/* Fenster der Spielleitung, am Bildschirm und am Admin-Handy. */
+.rules { display: flex; flex-direction: column; gap: var(--space-5); }
+.rule { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-4); }
+.rule .shape { width: 40px; height: 40px; }
+.rule:nth-child(4n + 1) .shape { color: var(--red); }
+.rule:nth-child(4n + 2) .shape { color: var(--blue); }
+.rule:nth-child(4n + 3) .shape { color: var(--yellow); }
+.rule:nth-child(4n) .shape { color: var(--green); }
+.logo-preview { display: block; max-width: 160px; max-height: 120px; margin-bottom: var(--space-3); object-fit: contain; }
+.color-input { min-height: var(--tap); padding: var(--space-1); }

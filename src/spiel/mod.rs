@@ -10,6 +10,7 @@ pub mod logik;
 mod platz;
 pub mod rueckblick;
 pub mod saetze;
+mod verlauf;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -32,6 +33,7 @@ use futures_util::stream;
 use logik::Game;
 use serde_json::Value;
 use tokio::sync::watch;
+use verlauf::Verlauf;
 
 use crate::karten;
 
@@ -71,11 +73,12 @@ struct Entry {
     /// Wann zuletzt von selbst gesichert wurde und welche Stände noch ins Archiv müssen.
     kept: i64,
     snaps: Vec<Snap>,
+    verlauf: Verlauf,
 }
 
 impl Entry {
     fn new(game: Game, dirty: bool, touched: i64, kept: i64) -> Self {
-        Self { game, changed: watch::Sender::new(()), dirty, touched, kept, snaps: Vec::new() }
+        Self { game, changed: watch::Sender::new(()), dirty, touched, kept, snaps: Vec::new(), verlauf: Verlauf::default() }
     }
 }
 
@@ -141,7 +144,9 @@ impl Spiele {
             for e in games.values_mut() {
                 let due = e.game.is_due(now);
                 if due {
+                    let before = e.game.clone();
                     e.game.close(now);
+                    e.record(before, true, now);
                 }
                 if e.game.count_down(now) || due {
                     e.dirty = true;
@@ -171,7 +176,7 @@ impl Spiele {
             // Klappt es nicht, versucht es der nächste Takt wieder.
             if let Err(err) = rueckblick::save(&self.kit.db, &token, &game, now).await {
                 tracing::error!(error = ?err, "saving the recap failed");
-            } else if let Some(e) = self.lock().get_mut(&game.code) {
+            } else if let Some(e) = self.lock().get_mut(&game.code).filter(|e| e.game.recap.as_ref() == Some(&token)) {
                 e.game.recap_saved = true;
                 e.dirty = true;
             }
@@ -217,15 +222,25 @@ impl Spiele {
 
     /// Ändert ein Spiel und sagt allen Zuschauern Bescheid. Bei einem Fehler bleibt es still.
     fn change<T>(&self, code: &str, work: impl FnOnce(&mut Game) -> AppResult<T>) -> AppResult<T> {
+        self.alter(code, false, work)
+    }
+
+    /// Wie `change`, für „Weiter“: Nach einem „Zurück“ geht es damit wieder genau dorthin, wo man war.
+    fn forward<T>(&self, code: &str, work: impl FnOnce(&mut Game) -> AppResult<T>) -> AppResult<T> {
+        self.alter(code, true, work)
+    }
+
+    fn alter<T>(&self, code: &str, forward: bool, work: impl FnOnce(&mut Game) -> AppResult<T>) -> AppResult<T> {
         let mut games = self.lock();
         let e = games.get_mut(code).ok_or(AppError::NotFound)?;
         let waiting = |g: &Game| matches!(g.phase, logik::Phase::Lobby | logik::Phase::Schreiben);
-        let before = waiting(&e.game).then(|| e.game.clone());
+        let before = e.game.clone();
         let out = work(&mut e.game)?;
         // Zu früh gestartet? Der Stand davor, mit allen Fragen, bleibt.
-        if let Some(before) = before.filter(|_| !waiting(&e.game)) {
+        if waiting(&before) && !waiting(&e.game) {
             e.snaps.push(Snap::auto(&before, "Vor dem Start"));
         }
+        e.record(before, forward, now());
         e.dirty = true;
         e.changed.send_replace(());
         Ok(out)
@@ -262,6 +277,7 @@ impl Spiele {
         if let Some(e) = games.get_mut(&game.code).filter(|e| e.game.user_id == user_id) {
             game.come_back(Some(&e.game), at);
             e.game = game;
+            e.verlauf.clear();
             e.dirty = true;
             e.changed.send_replace(());
             return Ok(e.game.code.clone());
@@ -291,7 +307,7 @@ impl Spiele {
     }
 
     fn pictures(&self) -> HashSet<String> {
-        self.lock().values().flat_map(|e| e.game.images()).cloned().collect()
+        self.lock().values().flat_map(|e| e.game.images().chain(e.verlauf.images())).cloned().collect()
     }
 
     /// Nächtliche Aufgabe: Fotos löschen, die weder ein Spiel noch ein Rückblick braucht.

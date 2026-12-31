@@ -50,9 +50,11 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/mit/api/urteil", post(vote))
         .route("/mit/api/erledigt", post(done))
         .route("/mit/api/admin", post(remote))
+        .route("/mit/api/schritt-zurueck", post(step_back))
         .route("/mit/api/spickzettel", get(peek))
         .route("/mit/api/wette", post(bet))
         .route("/mit/api/reaktion", post(react))
+        .merge(super::host::phone_routes())
         .merge(super::freigabe::guest_routes())
         .merge(super::aushang::guest_routes())
         .layer(DefaultBodyLimit::max(4096))
@@ -369,7 +371,7 @@ struct Done {
 }
 
 async fn done(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Done>) -> AppResult<StatusCode> {
-    spiele.change(&code, |g| {
+    spiele.forward(&code, |g| {
         my_turn(g, &token)?;
         if g.choice.is_none() {
             return Err(AppError::Conflict("Wähle zuerst Wahrheit, Pflicht oder Trinken.".into()));
@@ -391,7 +393,19 @@ struct RemoteInput {
 
 /// Alles, was das Admin-Handy steuert.
 async fn remote(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<RemoteInput>) -> AppResult<StatusCode> {
-    spiele.change(&code, |g| g.command(&token, input.step, input.command, now()))?;
+    let work = |g: &mut Game| g.command(&token, input.step, input.command, now());
+    if matches!(input.command, Command::Weiter { .. }) { spiele.forward(&code, work)? } else { spiele.change(&code, work)? }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Back {
+    step: u32,
+}
+
+/// Einen Schritt zurück, vom Admin-Handy aus.
+async fn step_back(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<Back>) -> AppResult<StatusCode> {
+    spiele.back_by_phone(&code, &token, input.step)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -416,7 +430,7 @@ fn view(g: &Game, p: &Player) -> Value {
     let mut out = json!({
         "name": g.name, "phase": g.phase, "step": g.step, "opens_at": g.opens_at, "ends_at": g.ends_at, "water": g.water(), "double": g.is_double(), "paused": g.paused, "wish": g.wish, "lang": g.lang, "color": g.color, "logo": g.logo,
         "sips": g.sips(), "dry": g.rules.dry, "house_rule": g.house_rule, "recap": g.recap, "me": { "name": p.name, "avatar": p.avatar, "image": p.image, "alcohol": g.drinks(p), "score": p.score, "rank": g.rank(p), "of": g.players.len(), "team": p.team },
-        "admin": g.is_admin(p).then(|| json!({ "deal": g.can_deal(), "players": g.players.iter().filter(|o| o.id != p.id).map(face).collect::<Vec<_>>() })),
+        "admin": g.is_admin(p).then(|| json!({ "back": g.remote.back || g.turned_by_screen(), "deal": g.can_deal(), "players": g.players.iter().filter(|o| o.id != p.id).map(face).collect::<Vec<_>>() })),
         "extra": g.remote.extra, "deal": g.remote.deal.as_ref().and_then(|d| d.for_player(p.id)),
         "reactions": g.rules.reactions, "mate": g.mate(p.id).and_then(|id| g.player(id)).map(|m| &m.name),
     });

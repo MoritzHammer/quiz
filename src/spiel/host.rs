@@ -6,14 +6,14 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
-    Json, Router,
+    Extension, Json, Router,
 };
 use bauhaus_kit::{AppError, AppResult, CurrentUser, KitConfig};
 use qrcode::{render::svg, QrCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, platz::Own, Spiele};
+use super::{logik::{Game, Penalty, Phase, Rules}, new_token, now, platz::{ByPhone, Own}, Spiele};
 use crate::{anlass::{self, Occasion}, karten, sprache::Lang};
 
 pub fn routes(spiele: Spiele) -> Router {
@@ -29,6 +29,7 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/countdown", put(countdown))
         .route("/spiel/kategorien", put(choose_categories))
         .route("/spiel/weiter", post(next))
+        .route("/spiel/zurueck", post(back))
         .route("/spiel/strafe", post(choose))
         .route("/spiel/pause", post(pause))
         .route("/spiel/admin", put(admin))
@@ -36,6 +37,37 @@ pub fn routes(spiele: Spiele) -> Router {
         .route("/spiel/spieler/{id}/frei", post(release))
         .route("/spiel/qr.svg", get(qr))
         .with_state(spiele)
+}
+
+/// Dasselbe für das Admin-Handy, ohne Anmeldung. Hier heißt `Own`: Dieses Handy hat gerade die Admin-Rolle.
+/// Was zum Konto gehört, also Karten, Archiv, Anmeldung und andere Quizze, geht nur am großen Bildschirm.
+pub fn phone_routes() -> Router<Spiele> {
+    Router::new()
+        .route("/mit/api/leitung", get(overview).delete(end))
+        .route("/mit/api/leitung/regeln", put(rules))
+        .route("/mit/api/leitung/name", put(rename))
+        .route("/mit/api/leitung/pin", put(set_pin))
+        .route("/mit/api/leitung/farbe", put(paint))
+        .route("/mit/api/leitung/logo", post(logo).delete(drop_logo).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
+        .route("/mit/api/leitung/countdown", put(countdown))
+        .route("/mit/api/leitung/kategorien", put(pick_categories).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/mit/api/leitung/strafe", post(choose))
+        .route("/mit/api/leitung/pause", post(pause))
+        .route("/mit/api/leitung/spieler/{id}", delete(kick))
+        .route("/mit/api/leitung/spieler/{id}/frei", post(release))
+        .route_layer(Extension(ByPhone))
+}
+
+/// Der Stand, wie ihn der große Bildschirm bekommt.
+async fn overview(State(spiele): State<Spiele>, Own(code): Own, headers: HeaderMap) -> AppResult<Json<Value>> {
+    let link = format!("{}/mit", base_url(&spiele.kit.config, &headers));
+    spiele.read(&code, |g| Some(Json(view(g, &link)))).ok_or(AppError::NotFound)
+}
+
+/// Wie `choose_categories`, nur unter denen, die das Quiz schon hat: Neue Karten holt erst der große Bildschirm dazu.
+async fn pick_categories(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Chosen>) -> AppResult<StatusCode> {
+    spiele.change(&code, |g| g.choose_categories(&input.categories))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Default, Deserialize)]
@@ -203,7 +235,12 @@ struct Next {
 }
 
 async fn next(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Next>) -> AppResult<StatusCode> {
-    spiele.change(&code, |g| g.next(input.step, now()))?;
+    spiele.forward(&code, |g| g.next(input.step, now()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn back(State(spiele): State<Spiele>, Own(code): Own, Json(input): Json<Next>) -> AppResult<StatusCode> {
+    spiele.back(&code, input.step, |_| Ok(()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -313,7 +350,7 @@ fn view(g: &Game, link: &str) -> Value {
         "code": g.code, "name": g.name, "pin": g.aushang.as_ref().map(|a| &a.pin), "link": link, "phase": g.phase, "step": g.step, "rules": g.rules, "players": players,
         "index": g.index, "count": g.questions.len(), "round": round, "rounds": rounds, "opens_at": g.opens_at, "ends_at": g.ends_at,
         "last": g.is_last(), "water": g.water(), "double": g.is_double(), "paused": g.paused, "midnight": g.midnight, "wish": g.wish, "lang": g.lang, "written": (0..g.categories.len()).map(|i| g.written(i)).sum::<usize>(), "stock": g.stock.iter().map(|s| json!({ "id": s.id, "count": s.questions.len() })).collect::<Vec<_>>(), "color": g.color, "logo": g.logo, "occasion": g.occasion, "doubled": g.doubled, "sips": g.sips(), "rest_sips": g.rest_sips(), "recap": g.recap,
-        "admin": g.remote.admin, "pressed": g.remote.pressed, "extra": g.remote.extra, "deal": g.remote.deal,
+        "admin": g.remote.admin, "pressed": g.remote.pressed, "pulled": g.remote.pulled, "sound": g.remote.sound, "back": g.remote.back, "landed": g.remote.landed, "extra": g.remote.extra, "deal": g.remote.deal,
     });
     if g.phase == Phase::Lobby {
         out["categories"] = g.categories.iter().enumerate().map(|(i, c)| json!({ "title": c.title, "hint": c.hint, "chosen": i < g.rules.rounds, "written": g.written(i) })).collect();

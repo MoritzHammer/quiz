@@ -2,8 +2,8 @@
 import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { openModal } from '/kit/js/ui.js';
-import { shrink } from '/mit/foto.js';
-import { here } from '/mit/platz.js';
+import { shrink } from './foto.js';
+import { host as way } from './platz.js';
 
 /** attempt(work): führt aus, zeigt Fehler und sagt, ob es geklappt hat. */
 export function openLook({ color, logo }, attempt) {
@@ -24,13 +24,13 @@ export function openLook({ color, logo }, attempt) {
   own.addEventListener('change', sync);
   host.addEventListener('click', async (e) => {
     if (e.target.closest('[data-add]')) file.click();
-    if (e.target.closest('[data-drop]') && await attempt(() => api.del(here('/api/spiel/logo')))) { image = null; draw(); $('[data-add]', host).focus(); }
+    if (e.target.closest('[data-drop]') && await attempt(() => api.del(way('/api/spiel/logo')))) { image = null; draw(); $('[data-add]', host).focus(); }
   });
   file.addEventListener('change', async () => {
     const [chosen] = file.files;
     if (!chosen) return;
     $('[data-add]', host).textContent = 'Bild wird gesendet';
-    await attempt(async () => { image = (await api.post(here('/api/spiel/logo'), await shrink(chosen, { size: 800 }))).image; });
+    await attempt(async () => { image = (await api.post(way('/api/spiel/logo'), await shrink(chosen, { size: 800 }))).image; });
     file.value = '';
     draw();
     // Der Knopf ist neu gezeichnet. Der Fokus bleibt im Fenster, sonst schließt Escape es nicht.
@@ -38,6 +38,6 @@ export function openLook({ color, logo }, attempt) {
   });
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (await attempt(() => api.put(here('/api/spiel/farbe'), { color: own.checked ? pick.value : '' }))) modal.close();
+    if (await attempt(() => api.put(way('/api/spiel/farbe'), { color: own.checked ? pick.value : '' }))) modal.close();
   });
 }

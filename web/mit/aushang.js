@@ -2,7 +2,7 @@
 import { api } from '/kit/js/api.js';
 import { $, html } from '/kit/js/dom.js';
 import { openModal, toast } from '/kit/js/ui.js';
-import { here } from '/mit/platz.js';
+import { host } from './platz.js';
 
 /** attempt(work): führt aus, zeigt Fehler und sagt, ob es geklappt hat. */
 export function openPin({ pin }, attempt) {
@@ -15,7 +15,7 @@ export function openPin({ pin }, attempt) {
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
     const next = $('#pin', modal.el).value.trim();
-    if (!await attempt(() => api.put(here('/api/spiel/pin'), { pin: next }))) return;
+    if (!await attempt(() => api.put(host('/api/spiel/pin'), { pin: next }))) return;
     modal.close();
     toast(next ? `Beitreten geht jetzt mit der PIN ${next}.` : 'Das Quiz steht nicht mehr in der Liste.');
   });

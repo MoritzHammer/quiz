@@ -44,6 +44,7 @@ export async function openArchive(running, onBack) {
     if (!btn) return;
     if (btn.matches('[data-keep]')) {
       btn.disabled = true;
+      $('[data-close]', modal.el).focus();
       if (await attempt(() => api.post(here('/api/archiv')))) toast('Gesichert. Dieser Stand bleibt, bis du ihn löschst.');
       if (await load()) redraw();
       return;

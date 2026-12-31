@@ -24,6 +24,16 @@ pub struct Remote {
     pub pressed: u32,
     #[serde(skip)]
     pub screens: u32,
+    /// Dasselbe fürs Zurückblättern, und wie oft es den Ton am Bildschirm umgeschaltet hat.
+    #[serde(skip)]
+    pub pulled: u32,
+    #[serde(skip)]
+    pub sound: u32,
+    /// Ob es einen Schritt zurück gibt, und ob man gerade so hergekommen ist. Setzt `verlauf.rs`.
+    #[serde(skip)]
+    pub back: bool,
+    #[serde(skip)]
+    pub landed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +70,8 @@ pub enum Command {
     Ueberspringen,
     Trinken { to: u32 },
     Abgeben { to: u32 },
+    /// Am großen Bildschirm.
+    Ton,
 }
 
 impl Game {
@@ -87,10 +99,8 @@ impl Game {
         if self.step != step {
             return Ok(());
         }
-        let own_penalty = self.phase == Phase::Strafe && self.victims.first() == Some(&id);
         match command {
             Command::Weiter { paused: true } => self.resume(now),
-            Command::Weiter { .. } | Command::Ueberspringen if own_penalty => return Err(AppError::Conflict("Deine eigene Strafe kannst du nicht überspringen.".into())),
             Command::Weiter { .. } => return self.press(now),
             Command::Pause => self.pause(false, now),
             Command::Zeit => {
@@ -104,6 +114,7 @@ impl Game {
             Command::Ueberspringen => return self.skip(now),
             Command::Trinken { to } => return self.deal(id, name, to, now),
             Command::Abgeben { to } => return self.set_admin(Some(to)),
+            Command::Ton => self.remote.sound = self.remote.sound.wrapping_add(1),
         }
         Ok(())
     }
@@ -113,9 +124,13 @@ impl Game {
         matches!(self.phase, Phase::Erklaerung | Phase::Diashow | Phase::Preise) || (self.phase == Phase::Rangliste && self.rules.teams > 0)
     }
 
+    /// Ist gerade kein Bildschirm offen, kann auch keiner blättern.
+    pub fn turned_by_screen(&self) -> bool {
+        self.paused.is_none() && self.has_turns() && self.remote.screens > 0
+    }
+
     fn press(&mut self, now: i64) -> AppResult<()> {
-        // Ist gerade kein Bildschirm offen, kann auch keiner blättern.
-        if self.paused.is_none() && self.has_turns() && self.remote.screens > 0 {
+        if self.turned_by_screen() {
             self.remote.pressed = self.remote.pressed.wrapping_add(1);
             return Ok(());
         }
@@ -273,13 +288,11 @@ mod tests {
         tell(&mut g, &admin.1, Command::Ueberspringen).unwrap();
         assert!(g.questions[0].skipped && g.step == step_before + 1 && g.phase != Phase::Ergebnis);
         assert_eq!(g.players.iter().map(|p| (p.score, p.sips)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)), (points, sips), "keine Punkte, kein Trinken");
-        // Eine Strafe: Der Nächste ist dran, die eigene bleibt.
+        // Eine Strafe: Der Nächste ist dran.
         to_question(&mut g);
         g.close(0);
         to_penalties(&mut g, 0);
         g.victims = vec![admin.0, if admin.0 == 1 { 2 } else { 1 }];
-        assert!(tell(&mut g, &admin.1, Command::Ueberspringen).is_err());
-        assert!(tell(&mut g, &admin.1, WEITER).is_err());
         g.victims.reverse();
         let brave = g.players.iter().map(|p| p.brave).sum::<u32>();
         g.choose(g.step, Penalty::Wahrheit).unwrap();

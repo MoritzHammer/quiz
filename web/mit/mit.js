@@ -331,8 +331,8 @@ function headlines(s) {
   const mate = $('[data-mate]');
   mate.hidden = !s.mate || ['partner', 'ende'].includes(s.phase);
   if (!mate.hidden) render(mate, html`<strong>${partnerName()}:</strong> ${s.mate}`);
-  // Beim Schreiben erst, wenn die eigenen Fragen fertig sind: So drückt niemand beim Tippen daneben.
-  showAdmin(s, Boolean(s.tasks) && !s.paused && !s.ready, !s.paused && isBusy(s));
+  // Beim Schreiben kommt der große Knopf erst, wenn die eigenen Fragen fertig sind: So drückt niemand beim Tippen daneben.
+  showAdmin(s, !s.paused && (isBusy(s) || Boolean(s.tasks && !s.ready)));
   bar.hidden = !s.reactions || Boolean(s.tasks) || (!s.paused && isBusy(s));
 }
 

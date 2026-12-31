@@ -4,8 +4,9 @@ import { $, render } from '/kit/js/dom.js';
 import { toast } from '/kit/js/ui.js';
 import { chip } from './avatar.js';
 import { serverNow } from './live.js';
-import { here } from './platz.js';
+import { here, host } from './platz.js';
 import { confirmDialog, html, openModal, t } from './sprache.js';
+import { openMore } from './leitung.js';
 import { either } from './worte.js';
 
 /** So lange ist der Knopf nach jedem Wechsel gesperrt, sonst trifft ein doppelter Druck schon das Nächste. */
@@ -29,26 +30,32 @@ function ask(s) {
 }
 
 /** Was im Menü steht, passend zum Moment. */
-function actions(s) {
-  const own = s.phase === 'strafe' && s.victim.me;
-  const skip = { frage: 'Frage überspringen', wette: 'Frage überspringen', schlagzeile: 'Foto überspringen', strafe: !own && s.victim?.choice && 'Strafe überspringen' }[s.phase];
+function actions(s, busy) {
+  const skip = { frage: 'Frage überspringen', wette: 'Frage überspringen', schlagzeile: 'Foto überspringen', strafe: s.victim?.choice && 'Strafe überspringen' }[s.phase];
   const early = ['lobby', 'erklaerung', 'teams', 'schreiben'].includes(s.phase);
+  // Schnelles steht vorn. Wer gerade selbst etwas zu tun hat, findet „Weiter“ nur hier.
   return [
+    s.admin.back && ['zurueck', 'Einen Schritt zurück'],
+    busy && s.phase !== 'ende' && ['weiter', label(s)],
     !s.paused && !['lobby', 'ende'].includes(s.phase) && ['pause', 'Pause'],
     !s.paused && ['frage', 'wette'].includes(s.phase) && ['zeit', '10 Sekunden mehr Zeit'],
     !s.paused && skip && ['ueberspringen', skip],
+    !s.paused && s.phase === 'strafe' && !s.victim.choice && !s.victim.me && ['waehlen', 'Strafe für jemanden wählen'],
     s.admin.deal && ['trinken', either('Jemanden trinken lassen', 'Jemandem eine Aufgabe geben')],
-    !early && ['spickzettel', 'Spickzettel zeigen'],
-    s.admin.players.length && ['abgeben', 'Admin-Handy abgeben'],
+    !early && s.phase !== 'ende' && ['spickzettel', 'Spickzettel zeigen'],
+    s.admin.players.length && s.phase !== 'ende' && ['abgeben', 'Admin-Handy abgeben'],
+    ['ton', 'Ton am Bildschirm umschalten'],
+    ['mehr', 'Mitspieler, Countdown und mehr'],
   ].filter(Boolean);
 }
 
-/** Leiste über den Emojis. Zurück kommt show(stand, versteckt, beschäftigt): Wer selbst etwas zu tun hat, sieht nur das Menü und drückt nicht daneben. */
+/** Leiste über den Emojis. Heraus kommt show(stand, beschäftigt): Wer selbst etwas zu tun hat, sieht nur das Menü und drückt nicht daneben. */
 export function adminBar(el, send) {
   let state = null;
   let shown = '';
   let was = null;
   let locked = null;
+  let occupied = false;
   render(el, html`<div class="wrap admin-row"><button type="button" class="btn" data-remote>Admin-Menü</button><button type="button" class="btn btn--primary" data-forward></button></div>`);
   const btn = $('[data-forward]', el);
   const lock = () => {
@@ -58,14 +65,31 @@ export function adminBar(el, send) {
   };
   const tell = (step, tun, more = {}) => send(null, () => api.post(here('/mit/api/admin'), { step, tun, ...more }));
 
-  btn.addEventListener('click', async () => {
+  const forward = async () => {
     const { step, paused } = state;
     const question = ask(state);
     if (question && !await confirmDialog(question)) return;
     btn.disabled = true;
     await tell(step, 'weiter', { paused: Boolean(paused) });
     lock();
-  });
+  };
+  btn.addEventListener('click', forward);
+
+  /** Für alle, deren Handy gerade nicht mitspielt. */
+  const penalty = () => {
+    const { step, victim } = state;
+    if (!victim) return;
+    const modal = openModal({
+      title: victim.name, size: 'small',
+      body: html`<div class="stack">${[['wahrheit', t('Wahrheit')], ['pflicht', t('Pflicht')], ['trinken', either('Trinken', 'Kleine Aufgabe')]].map(([kind, text]) => html`<button type="button" class="btn is-big" data-kind="${kind}">${text}</button>`)}</div>`,
+    });
+    modal.el.addEventListener('click', (e) => {
+      const kind = e.target.closest('[data-kind]')?.dataset.kind;
+      if (!kind) return;
+      modal.close();
+      send(null, () => api.post(host('/api/spiel/strafe'), { step, kind }));
+    });
+  };
 
   const choose = (title, text, use) => {
     const { players } = state.admin;
@@ -96,6 +120,10 @@ export function adminBar(el, send) {
   };
 
   const run = {
+    weiter: forward,
+    waehlen: penalty,
+    ton: () => tell(state.step, 'ton'),
+    mehr: () => send(null, openMore),
     pause: () => tell(state.step, 'pause'),
     zeit: () => tell(state.step, 'zeit'),
     trinken: () => choose(either('Wer soll trinken?', 'Wer bekommt die Aufgabe?'), either('Das geht einmal je Kategorie. Es steht gleich groß auf dem Bildschirm. Wer ohne Alkohol spielt, bekommt eine kleine Aufgabe.', 'Das geht einmal je Kategorie. Es steht gleich groß auf dem Bildschirm.'), (to) => tell(state.step, 'trinken', { to })),
@@ -107,23 +135,26 @@ export function adminBar(el, send) {
     const { step } = state;
     const modal = openModal({
       title: t('Admin-Menü'), size: 'small',
-      body: html`<ul class="list">${actions(state).map(([key, text]) => html`<li><button type="button" class="list-row" data-tun="${key}"><span class="grow list-row-title">${t(text)}</span></button></li>`)}</ul>`,
+      body: html`<ul class="list">${actions(state, occupied).map(([key, text]) => html`<li><button type="button" class="list-row" data-tun="${key}"><span class="grow list-row-title">${t(text)}</span></button></li>`)}</ul>`,
     });
     modal.el.addEventListener('click', (e) => {
       const key = e.target.closest('[data-tun]')?.dataset.tun;
       if (!key) return;
       modal.close();
       // Überspringen meint, was beim Öffnen zu sehen war, nicht das Nächste.
-      if (key === 'ueberspringen') tell(step, key); else run[key]();
+      if (key === 'ueberspringen') tell(step, key);
+      else if (key === 'zurueck') send(null, () => api.post(here('/mit/api/schritt-zurueck'), { step }));
+      else run[key]();
     });
   });
 
-  return (s, hidden, busy) => {
+  return (s, busy) => {
     state = s;
-    el.hidden = !s.admin || hidden || s.phase === 'ende';
+    occupied = busy;
+    el.hidden = !s.admin;
     if (was === false && s.admin) toast(t('Du hast jetzt das Admin-Handy. Mit den Knöpfen unten steuerst du das Spiel für alle.'));
     was = Boolean(s.admin);
-    btn.hidden = busy;
+    btn.hidden = busy || s.phase === 'ende';
     btn.textContent = t(label(s));
     // Beim Laden stand die Sprache des Quiz noch nicht fest.
     $('[data-remote]', el).textContent = t('Admin-Menü');

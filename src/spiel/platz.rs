@@ -46,6 +46,10 @@ impl FromRequestParts<Spiele> for Seat {
     }
 }
 
+/// Steht an den Wegen, auf denen statt der Anmeldung die Rolle des Admin-Handys zählt.
+#[derive(Clone)]
+pub struct ByPhone;
+
 /// Code des Quiz, das die Spielleitung meint. Ohne Angabe geht es nur, solange es genau eines gibt.
 pub struct Own(pub String);
 
@@ -53,6 +57,11 @@ impl FromRequestParts<Spiele> for Own {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, spiele: &Spiele) -> AppResult<Self> {
+        if parts.extensions.get::<ByPhone>().is_some() {
+            let Seat(code, token) = Seat::from_request_parts(parts, spiele).await?;
+            spiele.read(&code, |g| Some(g.check_admin(&token).map(|_| ()))).ok_or(AppError::NotFound)??;
+            return Ok(Self(code));
+        }
         let user = CurrentUser::from_request_parts(parts, spiele).await?;
         let mut codes = spiele.codes_of(user.id);
         if let Some(code) = wanted(parts) {

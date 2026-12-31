@@ -2,7 +2,7 @@
 import { api } from '/kit/js/api.js';
 import { $, html } from '/kit/js/dom.js';
 import { openModal } from '/kit/js/ui.js';
-import { here } from '/mit/platz.js';
+import { host } from './platz.js';
 
 /** Der nächste Jahreswechsel, hier in der Zeitzone des Bildschirms. */
 export const newYear = () => new Date(new Date().getFullYear() + 1, 0, 1).getTime();
@@ -34,6 +34,6 @@ export function openCountdown({ midnight, wish, rules }, attempt) {
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
     const moment = { silvester: newYear(), eigen: new Date(at.value).getTime(), aus: null }[select.value];
-    if (await attempt(() => api.put(here('/api/spiel/countdown'), { at: moment, wish: $('#count-wish', modal.el).value }))) modal.close();
+    if (await attempt(() => api.put(host('/api/spiel/countdown'), { at: moment, wish: $('#count-wish', modal.el).value }))) modal.close();
   });
 }

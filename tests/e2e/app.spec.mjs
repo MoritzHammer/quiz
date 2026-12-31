@@ -1634,3 +1634,159 @@ test('Jeder Knopf der Spielleitung trifft bei zwei offenen Quizzen das richtige'
   for (const phone of [real, ...phones]) await phone.context().close();
   await page.request.delete('/api/spiel');
 });
+
+test('Zurück am Bildschirm und am Handy, und das Admin-Handy kann alles im Spiel', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`Bildschirm: ${e}`));
+  // Ein zweites Quiz ist offen. Es darf von alldem nichts merken.
+  await page.request.post('/api/spiel', { data: { name: 'Anderes' } });
+  const { code } = await (await page.request.post('/api/spiel', { data: { name: 'Probe' } })).json();
+  const rules = { rounds: 2, per_player: 1, losers: 1, surprises: 0, bets: 0, partners: false, headlines: false, polls: false, estimates: false, vote: false, seconds: 60 };
+  expect((await page.request.put(`/api/spiel/regeln?code=${code}`, { data: rules })).status()).toBe(204);
+  await page.goto(`/#/?code=${code}`);
+  const phones = [];
+  for (const name of ['Anna', 'Ben', 'Cem']) {
+    phones.push(await joinPhone(browser, baseURL, code, name, errors));
+    await phones.at(-1).getByRole('button', { name: 'Mitspielen' }).click();
+    await expect(phones.at(-1).getByRole('heading', { name: `Du bist dabei, ${name}` })).toBeVisible();
+  }
+  const [anna, ben, cem] = phones;
+  const wrong = [];
+  anna.on('response', (r) => { const url = new URL(r.url()); if (url.pathname.startsWith('/mit/api/') && (r.status() >= 400 || url.searchParams.get('code') !== code)) wrong.push(`${r.status()} ${r.request().method()} ${url.pathname}${url.search}`); });
+  expect((await page.request.put(`/api/spiel/admin?code=${code}`, { data: { id: 1 } })).status()).toBe(204);
+  const [next, back, forward, dialog] = [page.locator('[data-next]'), page.locator('[data-back]'), anna.locator('[data-forward]'), anna.getByRole('dialog')];
+  const menu = async (name) => { await anna.locator('[data-remote]').click(); await dialog.getByRole('button', { name, exact: true }).click(); };
+  const more = async (name) => { await menu('Mitspieler, Countdown und mehr'); await dialog.getByRole('button', { name, exact: true }).click(); };
+  const save = async () => { await dialog.getByRole('button', { name: /^Speichern/ }).click(); await expect(dialog).toHaveCount(0); };
+  const listed = async (name) => (await (await page.request.get('/api/spiel')).json()).games.find((g) => g.name === name);
+  const other = await listed('Anderes');
+
+  // In der Lobby: alle Fenster der Spielleitung am Handy.
+  await expect(forward).toHaveText('Spiel starten');
+  await menu('Mitspieler, Countdown und mehr');
+  await expect(dialog.getByRole('button', { name: 'Spiel beenden' })).toBeVisible();
+  expect(await designProblems(anna)).toEqual([]);
+  await anna.screenshot({ path: test.info().outputPath('mehr.png') });
+  await anna.keyboard.press('Escape');
+  await more('Name ändern');
+  await dialog.getByLabel('Name des Quiz').fill('Vom Handy');
+  await save();
+  await expect(page.locator('[data-part="name"]')).toHaveText('Vom Handy');
+  await more('Kategorien aussuchen');
+  await save();
+  for (const name of ['Einstellungen', 'Countdown einstellen', 'Farbe und Logo', 'Mit PIN beitreten lassen']) {
+    await more(name);
+    expect(await designProblems(anna), name).toEqual([]);
+    await save();
+  }
+  await more('Regeln');
+  await expect(dialog.locator('.rule').first()).toBeVisible();
+  expect(await designProblems(anna)).toEqual([]);
+  await anna.keyboard.press('Escape');
+  await more('Mitspieler');
+  await expect(dialog.getByRole('button', { name: 'Anna entfernen' })).toHaveCount(0);
+  await anna.screenshot({ path: test.info().outputPath('mitspieler.png') });
+  await anna.keyboard.press('Escape');
+  await menu('Ton am Bildschirm umschalten');
+  await expect(page.getByText('Ton aus', { exact: true })).toBeVisible();
+
+  // Regeln: eine Karte zurück, am Bildschirm und am Handy. Von der ersten geht es zurück in die Lobby.
+  await expect(back).toBeHidden();
+  await next.click();
+  const card = page.locator('.rule:not([hidden]) strong');
+  const first = await card.textContent();
+  await next.click();
+  await expect(card).not.toHaveText(first);
+  await back.click();
+  await expect(card).toHaveText(first);
+  await next.click();
+  await expect(card).not.toHaveText(first);
+  await menu('Einen Schritt zurück');
+  await expect(card).toHaveText(first);
+  await menu('Einen Schritt zurück');
+  await expect(page.locator('.stage-code')).toBeVisible();
+  await next.click();
+  await expect(card).toHaveText(first);
+  while (await page.locator('.rule').count()) { await next.click(); await page.waitForTimeout(100); }
+  const writing = page.getByRole('heading', { name: 'Denkt euch was aus' });
+  await expect(writing).toBeVisible();
+
+  // Alle schreiben, dann zurück zu den Regeln: die letzte Karte steht da, und nichts Geschriebenes fehlt.
+  for (const phone of phones) {
+    await phone.request.post(`/mit/api/frage?code=${code}`, { data: { slot: 0, title: 'Wer?', options: ['1', '2', '3', '4'], correct: 0 } });
+    expect((await phone.request.post(`/mit/api/strafen?code=${code}`, { data: { truth: 'Warum?', dare: 'Hüpf' } })).status()).toBe(204);
+  }
+  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
+  await back.click();
+  await expect(page.locator('.rule').last()).toBeVisible();
+  await expect(page.locator('.rule:not([hidden])')).toHaveCount(1);
+  await next.click();
+  await expect(page.getByText('3 von 3 sind fertig')).toBeVisible();
+
+  // Eine Frage, einer tippt, zu früh aufgelöst: zurück, noch einer tippt, dann zählt alles genau einmal.
+  await next.click();
+  await expect(page.getByText(/^Kategorie 1 von/)).toBeVisible();
+  await next.click();
+  await expect(page.locator('.stage-options')).toBeVisible({ timeout: 10_000 });
+  const scores = async () => (await (await anna.request.get(`/mit/api/leitung?code=${code}`)).json()).players.map((p) => p.score);
+  const asked = [];
+  for (const phone of [ben, cem, anna]) if (await phone.locator('[data-answer]:enabled').count()) asked.push(phone);
+  expect(asked).toHaveLength(2);
+  await asked[0].locator('[data-answer]').first().click();
+  await next.click();
+  await expect(page.locator('.stage-solutions')).toBeVisible();
+  const result = await scores();
+  await menu('Einen Schritt zurück');
+  await expect(page.getByRole('heading', { name: 'Pause' })).toBeVisible();
+  await expect(back).toBeVisible();
+  expect(await designProblems(page)).toEqual([]);
+  expect(await scores()).toEqual([0, 0, 0]);
+  await forward.click();
+  await expect(page.locator('.stage-question')).toBeVisible();
+  // Nichts geändert: „Auflösen“ führt genau dorthin zurück, wo es war.
+  await next.click();
+  await expect(page.locator('.stage-solutions')).toBeVisible();
+  expect(await scores()).toEqual(result);
+  await page.screenshot({ path: test.info().outputPath('zurueck.png') });
+  await back.click();
+  await next.click();
+  await expect(asked[1].locator('[data-answer]:enabled').first()).toBeVisible();
+  await asked[1].locator('[data-answer]').last().click();
+  await expect(page.locator('.stage-solutions')).toBeVisible();
+
+  // Eine Strafe: Das Handy wählt für jemanden, zurück ist die Wahl wieder offen.
+  const choose = page.locator('[data-choose]').first();
+  for (let i = 0; i < 60 && !await choose.isVisible(); i++) { if (await next.isEnabled()) await next.click(); await page.waitForTimeout(200); }
+  await anna.locator('[data-remote]').click();
+  const pick = dialog.getByRole('button', { name: 'Strafe für jemanden wählen' });
+  if (await pick.count()) {
+    await pick.click();
+    expect(await designProblems(anna)).toEqual([]);
+    await dialog.getByRole('button', { name: 'Pflicht' }).click();
+  } else {
+    await anna.keyboard.press('Escape');
+    await anna.locator('[data-choose="pflicht"]').click();
+  }
+  await expect(page.locator('.stage-choice--pflicht')).toBeVisible();
+  await back.click();
+  await expect(choose).toBeVisible();
+
+  // Beenden fragt vorher nach, danach liegt das Quiz im Archiv.
+  expect(await listed('Anderes')).toEqual(other);
+  await more('Spiel beenden');
+  await anna.getByRole('alertdialog').getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(choose).toBeVisible();
+  await more('Spiel beenden');
+  await anna.getByRole('alertdialog').getByRole('button', { name: 'Für alle beenden' }).click();
+  await expect.poll(async () => await listed('Vom Handy')).toBeUndefined();
+  expect(JSON.stringify(await (await page.request.get('/api/archiv')).json())).toContain('Vom Handy');
+  expect(wrong).toEqual([]);
+  expect(errors).toEqual([]);
+  for (const phone of phones) await phone.context().close();
+  await page.request.delete('/api/spiel');
+});

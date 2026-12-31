@@ -3,7 +3,7 @@ import { api } from '/kit/js/api.js';
 import { $, html, render } from '/kit/js/dom.js';
 import { haptic } from '/kit/js/touch.js';
 import { openModal, toast } from '/kit/js/ui.js';
-import { share } from './leitung.js';
+import { share } from '/mit/steuern.js';
 
 export const KINDS = { kategorie: 'Kategorie', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol', schlagzeile: 'Schlagzeile' };
 const PLURAL = { kategorie: 'Kategorien', wahrheit: 'Wahrheit', pflicht: 'Pflicht', ersatz: 'Ohne Alkohol', schlagzeile: 'Schlagzeilen' };

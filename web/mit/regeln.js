@@ -1,7 +1,7 @@
 // Die Regeln in Worten, immer passend zu den Einstellungen. Für die Erklärung am Anfang und zum Nachlesen.
-import { shape } from '/mit/avatar.js';
-import { either, partnerName, pay, pays } from '/mit/worte.js';
-import { html, t } from '/mit/sprache.js';
+import { shape } from './avatar.js';
+import { either, partnerName, pay, pays } from './worte.js';
+import { html, t } from './sprache.js';
 
 /** So viele Fragen kommen höchstens zusammen. */
 export function played({ rules, players, stock }) {
