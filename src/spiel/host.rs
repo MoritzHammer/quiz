@@ -395,7 +395,7 @@ fn view(g: &Game, link: &str) -> Value {
     let category = &g.categories[q.category];
     out["category"] = json!({ "title": category.title, "hint": category.hint, "questions": g.questions.iter().filter(|o| o.category == q.category).count() });
     if g.phase == Phase::Wette {
-        let betting = || g.players.iter().filter(|p| !g.sits_out(p.id));
+        let betting = || g.players.iter().filter(|p| !g.wrote(p.id));
         out["bets"] = json!({ "in": betting().filter(|p| p.bet.is_some()).count(), "of": betting().count(), "estimate": q.number.is_some(), "poll": q.poll });
     }
     if !matches!(g.phase, Phase::Frage | Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost) {
@@ -403,7 +403,7 @@ fn view(g: &Game, link: &str) -> Value {
     }
     let guessers = || g.players.iter().filter(|p| !g.sits_out(p.id));
     out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "multi": q.is_multi(), "unit": q.number.as_ref().map(|n| &n.unit), "author": q.author_name, "author_id": q.author });
-    out["answered"] = json!(guessers().filter(|p| p.answer.is_some()).count());
+    out["answered"] = json!(guessers().filter(|p| p.has_answered()).count());
     out["guessers"] = json!(guessers().count());
     if g.phase == Phase::Frage {
         return out;

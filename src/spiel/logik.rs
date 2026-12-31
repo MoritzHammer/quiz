@@ -194,6 +194,9 @@ pub struct Choice {
 pub struct Answer {
     pub value: i64,
     pub at: i64,
+    /// Angetippt, aber nicht abgeschickt. Zählt am Ende trotzdem, nur wartet die Frage noch.
+    #[serde(default)]
+    pub open: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -253,10 +256,6 @@ impl Player {
         self.sips_now = 0;
         self.joined = false;
         self.task_now.clear();
-    }
-
-    pub fn is_ready(&self) -> bool {
-        self.tasks.iter().all(|t| t.question.is_some()) && !self.truth.is_empty() && !self.dare.is_empty() && self.headline.as_ref().is_none_or(|h| h.image.is_some())
     }
 }
 

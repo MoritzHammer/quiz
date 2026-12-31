@@ -18,12 +18,13 @@ fn gewaehlte_trinken_und_bekommen_punkte() {
     let mut g = polling(0);
     g.players[1].alcohol = false;
     assert_eq!(g.phase, Phase::Frage);
-    assert!(g.answer("t1", g.step, 1, 4_000).is_err(), "nicht sich selbst");
+    g.answer("t1", g.step, 1, 4_000).unwrap(); // sich selbst, und überlegt es sich dann anders
     assert!(g.answer("t1", g.step, 99, 4_000).is_err(), "nur Leute aus der Runde");
+    assert!(!g.is_due(9_000));
     for (t, v) in [("t2", 3), ("t3", 2), ("t4", 2)] { g.answer(t, g.step, v, 4_000).unwrap(); }
-    assert!(!g.is_due(4_000), "wer gefragt hat, stimmt auch ab");
+    assert!(!g.is_due(4_000));
     g.answer("t1", g.step, 3, 4_000).unwrap();
-    assert!(g.is_due(4_000));
+    assert!(g.is_due(7_000));
     g.close(4_000);
     assert_eq!(g.elected(), (vec![2, 3], 2));
     assert_eq!(g.players.iter().map(|p| p.score).collect::<Vec<_>>(), [1000, 1500, 1500, 1000]);
@@ -46,11 +47,11 @@ fn ohne_stimmen_trifft_es_niemanden() {
 fn wette_auf_die_mehrheit() {
     let mut g = polling(2);
     assert_eq!(g.phase, Phase::Wette);
-    for t in ["t1", "t2"] { g.bet(t, g.step, 100, 0).unwrap(); }
+    for t in ["t3", "t2"] { g.bet(t, g.step, 100, 0).unwrap(); }
     g.close(0);
-    for (t, v) in [("t1", 4), ("t2", 1), ("t3", 4)] { g.answer(t, g.step, v, 4_000).unwrap(); }
+    for (t, v) in [("t4", 4), ("t2", 1), ("t3", 4)] { g.answer(t, g.step, v, 4_000).unwrap(); }
     g.close(4_000);
-    assert_eq!(g.players.iter().map(|p| p.score).collect::<Vec<_>>(), [1100, 900, 1000, 1500]);
+    assert_eq!(g.players.iter().map(|p| p.score).collect::<Vec<_>>(), [1000, 900, 1100, 1500]);
 }
 
 #[test]

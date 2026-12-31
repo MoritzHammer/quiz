@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{Game, Penalty, Phase};
 
 /// So viele Emojis gibt es, die Zeichen selbst stehen in `web/mit/reaktion.js`.
-const EMOJIS: u8 = 6;
+const EMOJIS: u8 = 12;
 /// So viele behält das Spiel, damit der Bildschirm bei großem Andrang keines verpasst.
 const KEPT: usize = 20;
 const COOLDOWN_MS: i64 = 500;

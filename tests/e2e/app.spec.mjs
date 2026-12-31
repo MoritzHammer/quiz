@@ -552,11 +552,16 @@ test('Abstimmung: Wer die meisten Stimmen hat, trinkt und bekommt Punkte', async
     const ask = page.getByRole('button', { name: 'Trotzdem starten' });
     if (await ask.waitFor({ timeout: 300 }).then(() => true, () => false)) await ask.click();
   }
-  await expect(anna.getByRole('button', { name: 'Anna' })).toHaveCount(0);
   await expect(anna.getByRole('button', { name: 'Ben' })).toBeEnabled({ timeout: 6000 });
   await check(page, 'Abstimmung'); await check(anna, 'Wählen');
-  // Auch wer die Frage geschrieben hat, stimmt mit ab.
-  await anna.getByRole('button', { name: 'Ben' }).click();
+  // Auch wer die Frage geschrieben hat, stimmt mit ab, darf sich selbst wählen und es sich anders überlegen.
+  await anna.locator('.ballot').getByRole('button', { name: 'Anna' }).click();
+  await expect(anna.locator('.ballot .is-mine')).toHaveText('Anna');
+  await expect(anna.getByText(/^Bis die Zeit um ist, kannst du noch ändern/)).toBeVisible();
+  await check(anna, 'Gewählt, noch änderbar');
+  await anna.screenshot({ path: test.info().outputPath('aendern.png') });
+  await anna.locator('.ballot').getByRole('button', { name: 'Ben' }).click();
+  await expect(anna.locator('.ballot .is-mine')).toHaveText('Ben');
   await cem.getByRole('button', { name: 'Ben' }).click();
   await ben.getByRole('button', { name: 'Anna' }).click();
   await expect(page.getByRole('heading', { name: 'Ben', exact: true })).toBeVisible();
@@ -891,14 +896,16 @@ test('Schlagzeilen: Foto hochladen, zwischen den Fragen Daumen hoch oder runter'
         await expect(phone.getByLabel(/^Einheit/)).toHaveValue('Euro');
         await phone.getByRole('button', { name: 'Antworten', exact: true }).click();
       }
-      // Drei Antworten, zwei davon richtig. Die Auswahl übersteht das Neuladen.
+      // Vier Antworten, drei davon richtig. Die Auswahl übersteht das Neuladen.
       await phone.getByRole('button', { name: '3', exact: true }).click();
       await expect(phone.getByLabel('Antwort 4', { exact: true })).toBeHidden();
-      for (const [n, text] of ['Richtig A', 'Falsch', 'Richtig B'].entries()) await phone.getByLabel(`Antwort ${n + 1}`, { exact: true }).fill(text);
+      await phone.getByRole('button', { name: '4', exact: true }).click();
+      for (const [n, text] of ['Richtig A', 'Falsch', 'Richtig B', 'Richtig C'].entries()) await phone.getByLabel(`Antwort ${n + 1}`, { exact: true }).fill(text);
       await phone.getByLabel('Mehrere Antworten sind richtig').check();
       await phone.getByRole('button', { name: 'Speichern' }).click();
       await expect(phone.getByText('Markiere mindestens zwei richtige Antworten.').first()).toBeVisible();
       await phone.getByLabel('Antwort 3 ist richtig').check();
+      await phone.getByLabel('Antwort 4 ist richtig').check();
       if (name === 'Anna') {
         await phone.reload();
         await expect(phone.getByLabel('Antwort 1 ist richtig')).toBeChecked();
@@ -935,16 +942,26 @@ test('Schlagzeilen: Foto hochladen, zwischen den Fragen Daumen hoch oder runter'
   // Nur genau alle richtigen zählen. Der eine tippt beide an, der andere nur eine.
   const by = (await page.locator('.stage-question').innerText()).split(' ')[0];
   const [full, half] = phones.filter((_, i) => names[i] !== by);
-  await expect(page.locator('.stage-crumb')).toContainText('mehrere richtig');
+  await expect(page.locator('.stage-several')).toBeVisible();
+  await expect(full.locator('.several')).toBeVisible();
+  // Schlechtes Netz: langsam, und jede zweite Anfrage geht verloren.
+  let sent = 0;
+  await full.route('**/mit/api/antwort*', async (route) => { await new Promise((ok) => { setTimeout(ok, 300); }); if (sent++ % 2 === 0) await route.abort(); else await route.continue(); });
   for (const [phone, wanted] of [[full, /^Richtig/], [half, /^Richtig A/]]) {
     await expect(phone.locator('[data-picks]')).toBeEnabled({ timeout: 6000 });
     for (const b of await phone.locator('[data-pick]').filter({ hasText: wanted }).all()) await b.click();
     if (phone === full) { await check(phone, 'Mehrere antippen'); await check(page, 'Frage mit mehreren'); }
-    await phone.getByRole('button', { name: 'Abschicken' }).click();
+    // Angetippt genügt: Der eine vergisst das Abschicken, und die Zeit ist um.
+    if (phone === half) { await phone.getByRole('button', { name: 'Abschicken' }).click(); await expect(phone.getByRole('button', { name: 'Abgeschickt' })).toBeVisible(); }
   }
+  await expect(full.locator('[data-pick][aria-pressed="true"]')).toHaveCount(3);
+  await full.waitForTimeout(4000);
+  await forward.click();
+  await expect(half.getByText(/^Deine Antwort: Richtig A/)).toBeVisible();
+  await check(half, 'Falsch mit eigener Antwort');
   await expect(full.getByRole('heading', { name: 'Richtig', exact: true })).toBeVisible();
   await expect(half.getByRole('heading', { name: 'Falsch', exact: true })).toBeVisible();
-  await expect(page.locator('.stage-solution')).toHaveText([/^Richtig/, /^Richtig/]);
+  await expect(page.locator('.stage-solution')).toHaveText([/^Richtig/, /^Richtig/, /^Richtig/]);
   await check(page, 'Mehrere Lösungen');
   await until('.front');
   // Drei Fotos, drei Urteile: hoch, Gleichstand, runter.
@@ -1430,6 +1447,11 @@ test('Admin-Handy als Fernbedienung: mehr Zeit, überspringen, Spickzettel, trin
   await anna.locator('[data-forward]').click();
   // Mehr Zeit: Die Uhr springt, Eingetipptes bleibt stehen.
   const typing = await (async () => { for (;;) for (const p of phones) if (await p.locator('#guess:enabled').count()) return p; })();
+  await typing.locator('#guess').fill('99');
+  await typing.getByRole('button', { name: 'Abschicken' }).click();
+  await expect(typing.getByText('Dein Tipp: 99 kg')).toBeVisible();
+  await expect(typing.getByRole('button', { name: 'Ändern', exact: true })).toBeEnabled();
+  expect(await designProblems(typing)).toEqual([]);
   await typing.locator('#guess').fill('12');
   const clock = page.locator('.stage-seconds').first();
   const before = Number(await clock.innerText());

@@ -178,9 +178,9 @@ function myPenalty(s) {
 
 const amount = (n, unit) => `${n.toLocaleString(locale())} ${unit ?? ''}`.trim();
 
-const guess = ({ me, question: { unit } }) => (me.answer === null ? html`<form class="stack stack--tight" data-guess>
+const guess = ({ me, question: { unit } }) => html`${me.answer === null ? '' : html`<p class="panel-title">Dein Tipp: ${amount(me.answer, unit)}</p>`}<form class="stack stack--tight" data-guess>
     <div class="field"><label for="guess">Deine Zahl${unit ? ` (${unit})` : ''}</label><input class="input guess" id="guess" type="number" step="1" required autocomplete="off" disabled></div>
-    <button class="btn btn--primary is-big" disabled>Abschicken</button></form>` : html`<p class="panel-title">Dein Tipp: ${amount(me.answer, unit)}</p>`);
+    <button class="btn ${me.answer === null ? 'btn--primary' : ''} is-big" disabled>${me.answer === null ? t('Abschicken') : t('Ändern')}</button></form>`;
 
 /** Trinken oder kleine Aufgabe, was gerade ansteht. */
 const glass = (me) => (me.task_now ? html`<p class="dare-text">${me.task_now}</p>` : me.sips_now ? html`<p class="dare-text">Trink ${sipsText(me.sips_now)}. Prost!</p>` : '');
@@ -199,15 +199,15 @@ const views = {
       ? waiting(t('Deine Frage'), t('Die anderen tippen gerade und sehen, dass sie von dir kommt.'))
       : html`<div class="stack">
           <div class="timer" data-timer><span class="big-number" data-seconds></span><div class="timer-bar"><span></span></div></div>
-          ${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}${fromAuthor(s.question)}<h1 class="serif-heading">${s.question.title}</h1>
-          <div class="answers" data-part="answers"></div>
+          ${s.question.multi ? html`<p class="several">Mehrere Antworten sind richtig</p>` : ''}${s.double ? html`<p class="meta-label">Letzte Frage, zählt doppelt</p>` : ''}${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}${fromAuthor(s.question)}<h1 class="serif-heading">${s.question.title}</h1>
+          <div class="answers" data-part="answers"></div><div data-part="change"></div>
         </div>`),
-    parts: s.question.mine ? {} : { answers: s.question.poll ? ballot(s) : s.question.estimate ? guess(s) : choices(s) },
+    parts: s.question.mine ? {} : { answers: s.question.poll ? ballot(s) : s.question.estimate ? guess(s) : choices(s), change: s.me.answer === null ? html`` : html`<p class="hint">Bis die Zeit um ist, kannst du noch ändern. Das Tempo zählt ab der letzten Änderung.</p>` },
     after: (fresh) => {
       if (s.question.mine) return;
-      const unlock = () => { for (const b of root.querySelectorAll('[data-answer], [data-pick], [data-picks], [data-guess] :is(input, button)')) b.disabled = s.me.answer !== null; };
+      const unlock = () => { for (const b of root.querySelectorAll('[data-answer], [data-pick], [data-picks], [data-guess] :is(input, button)')) b.disabled = false; };
       if (fresh) countdown($('[data-timer]', root), s, unlock);
-      else if (s.me.answer === null && serverNow() >= s.opens_at) unlock();
+      else if (serverNow() >= s.opens_at) unlock();
     },
   }),
   ergebnis: (s) => ({
@@ -223,7 +223,7 @@ const views = {
       return html`<div class="stack">
         <div class="verdict verdict--${kind} stack stack--tight center"><h1 class="section-title">${title}</h1>${s.me.gained ? html`<p class="panel-title">+${s.me.gained} Punkte</p>` : ''}${betResult(s.me)}${s.question.mine && !s.me.gained ? html`<p>Zu leicht oder zu schwer, dafür gibt es keine Punkte.</p>` : ''}</div>
         <p class="body-copy">Richtig war: <strong>${s.question.number ? amount(s.question.number.value, s.question.number.unit) : s.question.solution}</strong></p>
-        ${s.question.mine ? '' : fromAuthor(s.question)}
+        ${kind === 'wrong' ? html`<p class="body-copy">${s.me.said ? html`Deine Antwort: <strong>${s.me.said}</strong>` : t('Von dir kam keine Antwort an.')}</p>` : ''}${s.question.mine ? '' : fromAuthor(s.question)}
       </div>`;
     },
   }),
@@ -304,8 +304,8 @@ root.addEventListener('click', (e) => {
   if (!btn || !state) return;
   const { step } = state;
   if (btn.dataset.answer) send(btn, () => api.post(here('/mit/api/antwort'), { step, value: Number(btn.dataset.answer) }));
-  if (btn.dataset.pick) togglePick(btn);
-  if (btn.matches('[data-picks]')) send(btn, () => api.post(here('/mit/api/antwort'), { step, value: picked(root) }));
+  if (btn.dataset.pick) togglePick(btn, step, (value) => api.post(here('/mit/api/antwort'), { step, value, open: true }));
+  if (btn.matches('[data-picks]')) send(btn, async () => api.post(here('/mit/api/antwort'), { step, value: await picked() }));
   if (btn.dataset.choose) send(btn, () => api.post(here('/mit/api/strafe'), { step, kind: btn.dataset.choose }));
   if (btn.dataset.vote) send(btn, () => api.post(here('/mit/api/urteil'), { step, ok: btn.dataset.vote === 'ja' }));
   if (btn.dataset.pass) send(btn, () => api.post(here('/mit/api/joker'), { step, to: Number(btn.dataset.pass) }));

@@ -6,7 +6,8 @@ import { here } from './platz.js';
 import { html, locale, t } from './sprache.js';
 
 /** Die Reihenfolge kennt auch der Server, siehe zuschauer.rs. */
-const EMOJIS = [['😂', 'Lachen'], ['🔥', 'Feuer'], ['👏', 'Applaus'], ['😱', 'Schock'], ['🍻', 'Prost'], ['❤️', 'Herz']];
+const EMOJIS = [['😂', 'Lachen'], ['🔥', 'Feuer'], ['👏', 'Applaus'], ['😱', 'Schock'], ['🍻', 'Prost'], ['❤️', 'Herz'],
+  ['👎', 'Daumen runter'], ['🤮', 'Würgen'], ['💩', 'Kackhaufen'], ['😡', 'Wut'], ['🥱', 'Gähnen'], ['🤡', 'Clown']];
 const COOLDOWN = 700;
 const FLIGHT = 3500;
 /** Mehr auf einmal wäre nur noch Gewusel. */

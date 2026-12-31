@@ -67,21 +67,48 @@ export function bindAnswers(form, q) {
   };
 }
 
-/** Antwortknöpfe am Handy. Sind mehrere richtig, sammelt man erst und schickt dann ab. */
-export function choices({ question: { options, multi }, me: { answer } }) {
-  const mine = (i) => answer !== null && (multi ? Boolean(answer & (1 << i)) : answer === i);
+/** Was auf diesem Handy gerade angetippt ist. Es gilt vor dem Stand vom Server, der beim schnellen Tippen hinterherhinkt. */
+let mine = { step: null, value: 0 };
+
+/** Antwortknöpfe am Handy. Sind mehrere richtig, zählt jedes Antippen sofort, „Abschicken“ heißt nur: Auf mich muss niemand warten. */
+export function choices({ step, question: { options, multi }, me: { answer, picked: sent } }) {
+  if (multi && mine.step !== step) mine = { step, value: sent ?? 0 };
+  const chosen = (i) => (multi ? Boolean(mine.value & (1 << i)) : answer === i);
+  const done = answer !== null && answer === mine.value;
   const long = options.some((o) => o.length > 60) ? 'is-long' : '';
-  const button = (o, i) => html`<button type="button" class="option option--${i} ${long} ${mine(i) ? 'is-mine' : ''}" ${multi ? html`data-pick="${1 << i}" aria-pressed="${mine(i)}"` : html`data-answer="${i}"`} disabled>${shape(i)}<span>${o}</span></button>`;
-  return html`${multi ? html`<p class="body-copy"><strong>Mehrere sind richtig.</strong> Punkte gibt es nur, wenn du genau alle richtigen antippst.</p>` : ''}${options.map(button)}
-    ${multi && answer === null ? html`<button type="button" class="btn btn--primary is-big" data-picks disabled>Abschicken</button>` : ''}`;
+  const button = (o, i) => html`<button type="button" class="option option--${i} ${long} ${chosen(i) ? 'is-mine' : ''}" ${multi ? html`data-pick="${1 << i}" aria-pressed="${chosen(i)}"` : html`data-answer="${i}"`} disabled>${shape(i)}<span>${o}</span></button>`;
+  return html`${multi ? html`<p class="body-copy">Punkte gibt es nur, wenn du genau alle richtigen antippst.</p>` : ''}${options.map(button)}
+    ${multi ? html`<button type="button" class="btn ${done ? '' : 'btn--primary'} is-big" data-picks disabled>${done ? t('Abgeschickt') : t('Abschicken')}</button>` : ''}`;
 }
 
-/** Merkt ein Antippen, die Auswahl steckt in den Knöpfen. */
-export const togglePick = (btn) => btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
+let queue = Promise.resolve();
+/** Merkt ein Antippen und schickt immer die neueste Auswahl, eine Anfrage nach der anderen. post(value) sendet. */
+export function togglePick(btn, step, post) {
+  if (mine.step !== step) mine = { step, value: 0 };
+  mine.value ^= Number(btn.dataset.pick);
+  const on = Boolean(mine.value & Number(btn.dataset.pick));
+  btn.setAttribute('aria-pressed', String(on));
+  btn.classList.toggle('is-mine', on);
+  const send = btn.parentElement.querySelector('[data-picks]');
+  send.textContent = t('Abschicken');
+  send.classList.add('btn--primary');
+  queue = queue.then(() => deliver(step, post));
+}
 
-/** Die Auswahl als Zahl, je Antwort ein Bit. */
-export function picked(root) {
-  const value = [...root.querySelectorAll('[data-pick][aria-pressed="true"]')].reduce((sum, b) => sum + Number(b.dataset.pick), 0);
-  if (!value) throw new Error('Tippe erst die richtigen Antworten an.');
-  return value;
+/** Schickt die neueste Auswahl. Reißt die Verbindung ab, versucht es das gleich noch einmal, ein Nein vom Server gilt. */
+async function deliver(step, post) {
+  for (let tries = 0; mine.step === step && tries < 20; tries++) {
+    try { return await post(mine.value); } catch (err) {
+      if (!err.offline && err.status < 500) return null;
+      await new Promise((done) => { setTimeout(done, 500); });
+    }
+  }
+  return null;
+}
+
+/** Die Auswahl als Zahl, je Antwort ein Bit. Wartet, bis alles Angetippte unterwegs war. */
+export async function picked() {
+  await queue;
+  if (!mine.value) throw new Error('Tippe erst die richtigen Antworten an.');
+  return mine.value;
 }

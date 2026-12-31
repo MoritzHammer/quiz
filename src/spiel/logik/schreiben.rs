@@ -7,6 +7,12 @@ use super::{shuffle, text, Dare, Draft, Game, Number, Penalty, Phase, Player, Qu
 /// Autor, Name und was er geschrieben hat, je mit Kategorie.
 type Source<'a> = (u32, &'a str, Vec<(usize, &'a Draft)>);
 
+impl Player {
+    pub fn is_ready(&self) -> bool {
+        self.tasks.iter().all(|t| t.question.is_some()) && !self.truth.is_empty() && !self.dare.is_empty() && self.headline.as_ref().is_none_or(|h| h.image.is_some())
+    }
+}
+
 impl Game {
     /// Gibt einem Spieler so viele Aufträge, wie eingestellt sind: verschiedene Kategorien, zuerst die, zu denen es bisher am
     /// wenigsten Fragen gibt. Was schon geschrieben ist, bleibt.

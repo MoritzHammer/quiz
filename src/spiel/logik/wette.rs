@@ -23,7 +23,7 @@ impl Game {
             EVERY_CATEGORY => self.ends_category(),
             _ => false,
         };
-        if !due || self.players.iter().all(|p| self.sits_out(p.id) || p.score < STAKES[1]) {
+        if !due || self.players.iter().all(|p| self.wrote(p.id) || p.score < STAKES[1]) {
             return self.open(now);
         }
         self.phase = Phase::Wette;
@@ -37,7 +37,7 @@ impl Game {
             return Err(AppError::Conflict("Zu spät, die Wetten sind zu.".into()));
         }
         let id = self.by_token(token).ok_or(AppError::NotFound)?.id;
-        if self.sits_out(id) {
+        if self.wrote(id) {
             return Err(AppError::Conflict("Gleich kommt deine eigene Frage.".into()));
         }
         let player = self.player_mut(id).ok_or(AppError::NotFound)?;
@@ -56,12 +56,17 @@ impl Game {
         self.phase == Phase::Wette
             && self.paused.is_none()
             && (now >= self.ends_at
-                || (self.players.iter().any(|p| p.bet.is_some()) && self.players.iter().all(|p| self.sits_out(p.id) || p.online == 0 || p.bet.is_some())))
+                || (self.players.iter().any(|p| p.bet.is_some()) && self.players.iter().all(|p| self.wrote(p.id) || p.online == 0 || p.bet.is_some())))
     }
 
     /// Zahlt nach der Auswertung aus. `won` sagt, wer es geschafft hat.
     pub(super) fn settle(&mut self, won: impl Fn(u32) -> bool) {
+        let author = self.question().map(|q| q.author);
         for p in &mut self.players {
+            // Ein Einsatz auf die eigene Frage kann noch aus einer älteren Version stammen. Er gilt nicht.
+            if Some(p.id) == author {
+                p.bet = None;
+            }
             let Some(stake) = p.bet.filter(|s| *s > 0) else { continue };
             p.bet_won = won(p.id);
             if p.bet_won {

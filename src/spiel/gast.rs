@@ -306,10 +306,13 @@ async fn redraw(State(spiele): State<Spiele>, Seat(code, token): Seat) -> AppRes
 struct AnswerInput {
     step: u32,
     value: i64,
+    /// Nur angetippt, noch nicht abgeschickt.
+    #[serde(default)]
+    open: bool,
 }
 
 async fn answer(State(spiele): State<Spiele>, Seat(code, token): Seat, Json(input): Json<AnswerInput>) -> AppResult<StatusCode> {
-    spiele.change(&code, |g| g.answer(&token, input.step, input.value, now()))?;
+    spiele.change(&code, |g| if input.open { g.pick(&token, input.step, input.value, now()) } else { g.answer(&token, input.step, input.value, now()) })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -477,13 +480,14 @@ fn view(g: &Game, p: &Player) -> Value {
     let author = g.player(q.author).map_or_else(|| json!({ "name": q.author_name, "avatar": 0 }), |a| json!({ "name": a.name, "avatar": a.avatar, "image": a.image }));
     match g.phase {
         Phase::Wette => {
-            out["bet"] = json!({ "mine": mine, "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some(), "poll": q.poll });
+            out["bet"] = json!({ "mine": g.wrote(p.id), "stake": p.bet, "stakes": STAKES, "estimate": q.number.is_some(), "poll": q.poll });
         }
         Phase::Frage => {
             out["question"] = json!({ "title": q.title, "options": q.options, "image": q.image, "estimate": q.number.is_some(), "poll": q.poll, "multi": q.is_multi(), "unit": q.number.as_ref().map(|n| &n.unit), "mine": mine, "author": author });
-            out["me"]["answer"] = json!(p.answer.map(|a| a.value));
+            out["me"]["answer"] = json!(p.answer.filter(|a| !a.open).map(|a| a.value));
+            out["me"]["picked"] = json!(p.answer.map(|a| a.value));
             if q.poll {
-                out["people"] = g.players.iter().filter(|o| o.id != p.id).map(|o| json!({ "id": o.id, "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
+                out["people"] = g.players.iter().map(|o| json!({ "id": o.id, "name": o.name, "avatar": o.avatar, "image": o.image })).collect();
             }
         }
         Phase::Ergebnis | Phase::Auslosung | Phase::Strafe | Phase::Prost => {
@@ -491,6 +495,7 @@ fn view(g: &Game, p: &Player) -> Value {
             out["me"]["right"] = json!(p.right);
             out["me"]["answer"] = json!(p.answer.map(|a| a.value));
             out["me"]["gained"] = json!(p.gained);
+            out["me"]["said"] = json!(p.answer.filter(|_| !q.options.is_empty()).map(|a| q.said(a.value, g.lang)));
             if let Some(stake) = p.bet.filter(|s| *s > 0) {
                 out["me"]["bet"] = json!({ "stake": stake, "won": p.bet_won });
             }

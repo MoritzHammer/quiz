@@ -132,9 +132,9 @@ fn emojis_mit_kurzer_pause() {
     let mut g = lobby(2);
     g.react("t1", 0, 10_000).unwrap();
     g.react("t1", 1, 10_100).unwrap();
-    g.react("t2", 5, 10_100).unwrap();
-    assert_eq!(g.reactions.iter().map(|r| (r.n, r.id, r.emoji)).collect::<Vec<_>>(), [(1, 1, 0), (2, 2, 5)]);
-    assert!(g.react("t1", 6, 20_000).is_err());
+    g.react("t2", 11, 10_100).unwrap();
+    assert_eq!(g.reactions.iter().map(|r| (r.n, r.id, r.emoji)).collect::<Vec<_>>(), [(1, 1, 0), (2, 2, 11)]);
+    assert!(g.react("t1", 12, 20_000).is_err());
     for i in 0..50 { g.react("t1", 0, 30_000 + i * 1_000).unwrap(); }
     assert_eq!((g.reactions.len(), g.reactions.last().unwrap().n), (20, 52));
     g.rules.reactions = false;

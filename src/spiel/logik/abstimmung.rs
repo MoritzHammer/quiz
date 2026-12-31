@@ -1,4 +1,4 @@
-//! Abstimmung: „Wer von uns würde am ehesten …?“ Alle wählen jemand anderen, auch wer die Frage geschrieben hat.
+//! Abstimmung: „Wer von uns würde am ehesten …?“ Alle wählen jemanden aus der Runde, auch sich selbst, und auch wer die Frage geschrieben hat.
 
 use super::{Game, ELECTED};
 
@@ -6,6 +6,11 @@ impl Game {
     /// Setzt bei der laufenden Frage aus, weil sie von ihm ist. Bei einer Abstimmung setzt niemand aus.
     pub fn sits_out(&self, id: u32) -> bool {
         self.question().is_some_and(|q| q.author == id && !q.poll)
+    }
+
+    /// Auf die eigene Frage wettet niemand, auch nicht auf eine Abstimmung: Sonst verlöre man Punkte an seiner eigenen Frage.
+    pub fn wrote(&self, id: u32) -> bool {
+        self.question().is_some_and(|q| q.author == id)
     }
 
     /// Wer die meisten Stimmen hat, und wie viele. Bei Gleichstand alle, ohne Stimmen niemand.

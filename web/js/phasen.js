@@ -16,7 +16,7 @@ const byId = (s, id) => s.players.find((p) => p.id === id);
 const faces = (s, ids) => ids.map((id) => byId(s, id)).filter(Boolean).map((p) => chip(p));
 const people = (s, ids) => html`<div class="people people--${ids.length > 8 ? 'many' : 'few'}">${faces(s, ids)}</div>`;
 const middle = (content) => html`<div class="stage-middle">${content}</div>`;
-const crumb = (s) => html`<p class="stage-crumb">${s.double ? t('Letzte Frage, zählt doppelt') : s.doubled ? t('Doppelte Strafe') : t`${s.category.title}, Frage ${s.index + 1} von ${s.count}`}${s.question.multi ? t(', mehrere richtig') : ''}</p>`;
+const crumb = (s) => html`<p class="stage-crumb">${s.double ? t('Letzte Frage, zählt doppelt') : s.doubled ? t('Doppelte Strafe') : t`${s.category.title}, Frage ${s.index + 1} von ${s.count}`}</p>`;
 
 /** Von wem die Frage kommt. Wer nicht mehr mitspielt, behält den Namen. */
 const from = (s) => html`<div class="stage-from"><span>Frage von</span>${chip(byId(s, s.question.author_id) ?? { name: s.question.author, avatar: 0 })}</div>`;
@@ -60,7 +60,7 @@ export const phases = {
     next: t('Los geht es'),
   }),
   frage: (s) => ({
-    page: () => html`<div class="stage-top">${crumb(s)}${from(s)}</div><div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
+    page: () => html`<div class="stage-top">${crumb(s)}${from(s)}</div>${s.question.multi ? html`<p class="stage-several">Mehrere Antworten sind richtig</p>` : ''}<div class="stage-ask"><h1 class="stage-question">${s.question.title}</h1>${s.question.image ? html`<img class="photo" src="/mit/bild/${s.question.image}?gross=1" alt="Foto zur Frage">` : ''}</div>
       <div class="timer" data-timer><span class="stage-seconds" data-seconds></span><div class="timer-bar"><span></span></div><span class="stage-text" data-part="answered"></span></div>
       ${s.question.poll ? html`<p class="stage-lead" data-options hidden>Wählt am Handy jemanden aus der Runde.</p>` : s.question.estimate ? html`<p class="stage-lead" data-options hidden>Tippt eure Zahl am Handy ein${s.question.unit ? ` (${s.question.unit})` : ''}.</p>` : html`<div class="stage-options ${size(s.question.options)}" data-options hidden>${s.question.options.map((o, i) => html`<div class="option option--${i}">${shape(i)}<span>${o}</span></div>`)}</div>`}`,
     parts: { answered: html`${s.answered} von ${s.guessers} ${s.question.poll ? t('haben gewählt') : t('getippt')}` },

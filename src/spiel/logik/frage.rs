@@ -6,6 +6,8 @@ use super::{shuffle, Answer, Game, Lang, Phase, Player, Question, AUTHOR, MAX_NU
 
 /// Eine Zahl zu tippen oder jemanden aus der Runde zu suchen, dauert länger als ein Druck.
 const TYPING_MS: i64 = 10_000;
+/// Haben alle geantwortet, wartet die Frage noch kurz, damit sich auch der Letzte umentscheiden kann.
+const CHANGE_MS: i64 = 3_000;
 
 impl Question {
     /// Alle richtigen Antworten.
@@ -24,6 +26,12 @@ impl Question {
         self.corrects().iter().filter_map(|i| self.options.get(*i)).map(String::as_str).collect::<Vec<_>>().join(lang.pick(" und ", " and "))
     }
 
+    /// Was jemand gewählt hat, in Worten.
+    pub fn said(&self, value: i64, lang: Lang) -> String {
+        let chosen = |i: usize| if self.is_multi() { value & (1 << i) != 0 } else { value == i as i64 };
+        self.options.iter().enumerate().filter(|(i, _)| chosen(*i)).map(|(_, o)| o.as_str()).collect::<Vec<_>>().join(lang.pick(" und ", " and "))
+    }
+
     fn is_answer(&self, value: i64) -> bool {
         let n = self.options.len();
         if self.is_multi() { (1..1 << n).contains(&value) } else { (0..n as i64).contains(&value) }
@@ -36,8 +44,15 @@ impl Question {
     }
 }
 
+impl Player {
+    /// Abgeschickt, nicht nur angetippt.
+    pub fn has_answered(&self) -> bool {
+        self.answer.is_some_and(|a| !a.open)
+    }
+}
+
 impl Game {
-    /// Eine Antwort gilt einmal und nur für die Frage, die gerade offen ist. Die eigene Frage beantwortet man nicht.
+    /// Eine Antwort gilt nur für die Frage, die gerade offen ist. Bis die Zeit um ist, darf man sie ändern, das Tempo zählt dann ab der letzten Änderung. Die eigene Frage beantwortet man nicht.
     pub fn answer(&mut self, token: &str, step: u32, value: i64, now: i64) -> AppResult<()> {
         self.running()?;
         if self.phase != Phase::Frage || self.step != step || now >= self.ends_at {
@@ -51,22 +66,32 @@ impl Game {
         if !ok {
             return Err(AppError::bad("Diese Antwort gibt es nicht."));
         }
-        let (poll, id) = (q.poll, self.by_token(token).ok_or(AppError::NotFound)?.id);
-        if poll && value == i64::from(id) {
-            return Err(AppError::bad("Dich selbst kannst du nicht wählen."));
-        }
+        let id = self.by_token(token).ok_or(AppError::NotFound)?.id;
         if self.sits_out(id) {
             return Err(AppError::Conflict("Das ist deine eigene Frage.".into()));
         }
         let player = self.by_token_mut(token).ok_or(AppError::NotFound)?;
-        if player.answer.is_some() {
-            return Err(AppError::Conflict("Du hast schon geantwortet.".into()));
-        }
-        player.answer = Some(Answer { value, at: now });
+        // Dasselbe noch einmal, etwa das Abschicken nach dem Antippen, kostet kein Tempo.
+        let at = player.answer.filter(|a| a.value == value).map_or(now, |a| a.at);
+        player.answer = Some(Answer { value, at, open: false });
         Ok(())
     }
 
-    /// Zeit abgelaufen, oder alle Verbundenen haben geantwortet. Wessen Handy schläft, der hält niemanden auf.
+    /// Bei mehreren richtigen kommt jedes Antippen gleich an. So gilt die Auswahl auch, wenn niemand mehr „Abschicken“ drückt.
+    pub fn pick(&mut self, token: &str, step: u32, value: i64, now: i64) -> AppResult<()> {
+        if !self.question().is_some_and(Question::is_multi) {
+            return Err(AppError::bad("Hier gilt nur eine Antwort."));
+        }
+        // Alles wieder abgewählt.
+        let clear = value == 0;
+        self.answer(token, step, if clear { 1 } else { value }, now)?;
+        if let Some(p) = self.by_token_mut(token) {
+            p.answer = p.answer.filter(|_| !clear).map(|a| Answer { open: true, ..a });
+        }
+        Ok(())
+    }
+
+    /// Zeit abgelaufen, oder alle Verbundenen haben geantwortet und niemand hat eben noch geändert. Wessen Handy schläft, der hält niemanden auf.
     pub fn is_due(&self, now: i64) -> bool {
         if self.duel_is_over(now) || self.bets_are_in(now) || self.is_judged() {
             return true;
@@ -75,7 +100,7 @@ impl Game {
             return false;
         }
         now >= self.ends_at
-            || (self.players.iter().any(|p| p.answer.is_some()) && self.players.iter().all(|p| self.sits_out(p.id) || p.online == 0 || p.answer.is_some()))
+            || (self.players.iter().filter_map(|p| p.answer).map(|a| a.at).max().is_some_and(|last| now >= last + CHANGE_MS) && self.players.iter().all(|p| self.sits_out(p.id) || p.online == 0 || p.has_answered()))
     }
 
     pub(super) fn open(&mut self, now: i64) {

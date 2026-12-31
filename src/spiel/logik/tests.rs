@@ -1,6 +1,7 @@
 use super::*;
 
 mod abstimmung;
+mod aendern;
 mod kategorien;
 mod runde;
 mod schlagzeile;
@@ -144,7 +145,6 @@ fn schneller_gibt_mehr_punkte_und_falsche_werden_bestraft() {
     assert!(g.answer(&who[0], g.step + 1, 0, 5_000).is_err());
     say(&mut g, &who[1], true, 13_000);
     say(&mut g, &who[0], true, 3_000);
-    assert!(g.answer(&who[0], g.step, 0, 5_000).is_err(), "nur eine Antwort");
     assert!(g.answer(&who[2], g.step, 0, 23_000).is_err(), "zu spät");
     g.close(0);
     let score = |g: &Game, t: &str| g.by_token(t).unwrap().score;
@@ -223,7 +223,7 @@ fn ganzes_spiel_mit_zwanzig_leuten_kommt_ans_ende() {
                 asked += 1;
                 for (i, t) in guessers(&g).iter().enumerate() { say(&mut g, t, i % 3 == 0, now + READING_MS); }
                 for p in &mut g.players { p.online = 1; }
-                assert!(g.is_due(now));
+                assert!(g.is_due(now + READING_MS + 3_000));
                 g.close(0);
                 continue;
             }
@@ -247,7 +247,7 @@ fn schlafende_handys_halten_niemanden_auf() {
     say(&mut g, &who[0], true, 4_000);
     assert!(!g.is_due(4_000));
     say(&mut g, &who[1], true, 4_000);
-    assert!(g.is_due(4_000));
+    assert!(!g.is_due(4_500) && g.is_due(7_000), "der Letzte darf noch kurz ändern");
     assert!(playing(4, 1).is_due(23_000));
 }
 
