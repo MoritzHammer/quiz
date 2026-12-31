@@ -211,7 +211,7 @@ function openAdmin({ players, admin }) {
   $('form', modal.el).addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = select.value ? Number(select.value) : null;
-    if (!await attempt(() => api.put('/api/spiel/admin', { id }))) return;
+    if (!await attempt(() => api.put(here('/api/spiel/admin'), { id }))) return;
     modal.close();
     toast(id ? `${players.find((p) => p.id === id).name} hat jetzt das Admin-Handy.` : 'Niemand hat mehr das Admin-Handy.');
   });

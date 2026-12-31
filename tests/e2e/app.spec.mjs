@@ -1529,3 +1529,108 @@ test('Archiv: Aus Versehen beendet und zurückgeholt, die Handys sind von selbst
   for (const phone of phones) await phone.context().close();
   await page.request.delete('/api/spiel');
 });
+
+test('Jeder Knopf der Spielleitung trifft bei zwei offenen Quizzen das richtige', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const setup = page.getByRole('dialog').getByRole('button', { name: 'Fertig', exact: true });
+  await page.addLocatorHandler(setup, () => setup.click());
+  await page.goto('/#/karten');
+  await page.request.delete('/api/spiel');
+  const errors = [];
+  const codes = {};
+  for (const name of ['Echt', 'Probe']) {
+    const { code } = await (await page.request.post('/api/spiel', { data: { name } })).json();
+    await page.request.put(`/api/spiel/regeln?code=${code}`, { data: { headlines: false, per_player: 1, rounds: 2, early: true, surprises: 0, bets: 0, partners: false, polls: false, seconds: 10, losers: 1 } });
+    codes[name] = code;
+  }
+  const join = async (quiz, name) => {
+    const phone = await joinPhone(browser, baseURL, codes[quiz], name, errors);
+    await phone.getByRole('button', { name: 'Mitspielen' }).click();
+    await expect(phone.getByText('Schritt 1 von 2')).toBeVisible();
+    await phone.request.post(`/mit/api/frage?code=${codes[quiz]}`, { data: { slot: 0, title: `Von ${name}?`, options: ['1', '2'], correct: 0 } });
+    await phone.request.post(`/mit/api/strafen?code=${codes[quiz]}`, { data: { truth: 'Warum?', dare: 'Hüpf' } });
+    return phone;
+  };
+  const real = await join('Echt', 'Echta');
+  const phones = [];
+  for (const name of ['Anna', 'Ben', 'Cem', 'Dora']) phones.push(await join('Probe', name));
+  const [anna] = phones;
+  const listed = async () => (await (await page.request.get('/api/spiel')).json()).games.find((g) => g.code === codes.Echt);
+  const before = await listed();
+
+  // Ab hier: Jede Anfrage zum Spiel nennt die Probe, und keine geht schief.
+  const wrong = [];
+  const seen = new Set();
+  page.on('response', (r) => {
+    const url = new URL(r.url());
+    if (!url.pathname.startsWith('/api/spiel/') && !(url.pathname === '/api/archiv' && r.request().method() === 'POST')) return;
+    seen.add(url.pathname);
+    if (url.searchParams.get('code') !== codes.Probe || r.status() >= 400) wrong.push(`${r.status()} ${r.request().method()} ${url.pathname}${url.search}`);
+  });
+  await page.goto(`/#/?code=${codes.Probe}`);
+  await expect(page.locator('.stage-code')).toHaveText(codes.Probe);
+  const dialog = page.getByRole('dialog');
+  const open = async (name) => { await page.getByRole('button', { name: 'Menü' }).click(); await dialog.getByRole('button', { name, exact: true }).click(); };
+  const save = async (name = /^Speichern/) => { await dialog.getByRole('button', { name }).click(); await expect(dialog).toHaveCount(0); };
+  await open('Name ändern');
+  await dialog.getByLabel('Name des Quiz').fill('Probelauf');
+  await save();
+  await open('Mit PIN beitreten lassen');
+  await dialog.getByLabel(/^PIN/).fill('4711');
+  await save();
+  await open('Farbe und Logo');
+  await save();
+  await open('Kategorien aussuchen');
+  await save();
+  await open('Einstellungen');
+  await save();
+  await open('Countdown einstellen');
+  await save();
+  await open('Admin-Handy festlegen');
+  await dialog.getByLabel('Wer steuert das Spiel am Handy?').selectOption('Anna');
+  await save();
+  await expect(anna.locator('[data-forward]')).toHaveText('Spiel starten');
+  await open('Mitspieler');
+  await dialog.getByRole('button', { name: 'Handy von Cem tauschen' }).click();
+  await expect(dialog).toHaveCount(0);
+  await open('Mitspieler');
+  await dialog.getByRole('button', { name: 'Dora entfernen' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Entfernen' }).click();
+  await expect(dialog).toHaveCount(0);
+  await open('Gespeicherte Fragen');
+  await dialog.getByRole('button', { name: /^Fragen speichern/ }).click();
+  await dialog.getByRole('button', { name: /dazunehmen$/ }).first().click();
+  await dialog.getByRole('button', { name: /herausnehmen$/ }).first().click();
+  await expect(dialog.getByRole('button', { name: /dazunehmen$/ }).first()).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await open('Sichern und zurückholen');
+  await dialog.getByRole('button', { name: 'Jetzt sichern' }).click();
+  await expect(dialog.getByText(/^Von Hand gesichert/).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  const next = page.locator('[data-next]');
+  await open('Pause');
+  await expect(page.getByRole('heading', { name: 'Pause' })).toBeVisible();
+  await next.click();
+  await expect(page.locator('.stage-code')).toBeVisible();
+
+  // Mit dem Admin-Handy starten, dann am Bildschirm bis zu einer Strafe und dort wählen.
+  await anna.locator('[data-forward]').click();
+  await anna.getByRole('alertdialog').getByRole('button', { name: 'Jetzt starten' }).click();
+  await expect(page.locator('.stage-code')).toHaveCount(0);
+  const choose = page.locator('[data-choose]').first();
+  for (let i = 0; i < 80 && !await choose.isVisible(); i++) { if (await next.isVisible() && await next.isEnabled()) await next.click(); await page.waitForTimeout(200); }
+  await choose.click();
+  await expect(choose).toHaveCount(0);
+  await open('Spiel beenden');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Spiel beenden' }).click();
+  await expect(page.getByRole('link', { name: /Probelauf/ }).or(page.locator('.stage-code', { hasText: codes.Echt })).or(page.getByRole('link', { name: /Echt/ })).first()).toBeVisible();
+  expect(wrong).toEqual([]);
+  expect([...seen]).toEqual(expect.arrayContaining(['name', 'pin', 'farbe', 'kategorien', 'regeln', 'countdown', 'admin', 'pause', 'weiter', 'strafe', 'saetze', 'vorrat'].map((x) => `/api/spiel/${x}`)));
+  // Das echte Quiz hat von alldem nichts gemerkt.
+  expect(await listed()).toEqual(before);
+  await real.reload();
+  await expect(real.getByRole('heading', { name: 'Alles fertig' })).toBeVisible();
+  expect(errors).toEqual([]);
+  for (const phone of [real, ...phones]) await phone.context().close();
+  await page.request.delete('/api/spiel');
+});
