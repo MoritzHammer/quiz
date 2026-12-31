@@ -347,6 +347,15 @@ test('Skripte und Styles tragen die Version, damit kein Proxy alte zur neuen Sei
   await page.goto('/');
   await expect(page.locator('#main h1')).toBeVisible();
   await page.evaluate(() => navigator.serviceWorker.ready);
+  // Die Seiten am Handy genauso, sonst laufen nach einem Update zwei Versionen gemischt.
+  for (const name of ['index', 'pin', 'kategorien', 'rueckblick']) {
+    const resp = await page.goto(`/mit/${name}.html`);
+    expect(resp.headers()['content-security-policy']).toBeTruthy();
+    const again = await page.request.get(`/mit/${name}.html`, { headers: { 'if-none-match': resp.headers().etag } });
+    expect(again.status()).toBe(304);
+  }
+  await page.goto('/mit/index.html');
+  await expect(page.locator('#view-root h1')).toBeVisible();
   expect(plain).toEqual([]);
 });
 

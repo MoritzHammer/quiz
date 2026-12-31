@@ -1,12 +1,13 @@
 mod anlass;
 mod karten;
+mod seiten;
 mod sprache;
 mod spiel;
 
 use std::net::SocketAddr;
 
 use anyhow::Context;
-use axum::{response::Redirect, routing::get, Router};
+use axum::{middleware::from_fn, response::Redirect, routing::get, Router};
 use bauhaus_kit::{account_routes, app, config::var, delete_account_routes, import_routes, serve, server::init_logging, trash_routes, Kit, KitConfig, Nightly, TrashKind};
 use spiel::{archiv, freigabe, gast, host, rueckblick, saetze, Spiele};
 use sqlx::migrate::Migrator;
@@ -43,14 +44,14 @@ async fn build(config: KitConfig) -> anyhow::Result<(Kit, Router, Nightly, Spiel
         }))
         .merge(account_routes(kit.clone(), env!("CARGO_PKG_VERSION")));
     // Die Mitspieler liegen neben `/api`: ohne Anmeldung, mit eigenem Schlüssel, siehe `spiel/gast.rs`.
-    let router = app::<Web>(&kit, api).merge(gast::routes(spiele.clone()));
+    let router = app::<Web>(&kit, api).layer(from_fn(seiten::versioned)).merge(gast::routes(spiele.clone()));
     Ok((kit, router, nightly, spiele))
 }
 
 /// Nur für Mitspieler, ohne Verwaltung. Für den Abend ohne Internet: Der Laptop gibt diesen Anschluss ins WLAN,
 /// den mit der Verwaltung behält er für sich.
 fn guests_only(kit: &Kit, spiele: &Spiele) -> Router {
-    app::<Web>(kit, Router::new()).merge(gast::routes(spiele.clone())).route("/", get(|| async { Redirect::temporary("/mit") }))
+    app::<Web>(kit, Router::new()).layer(from_fn(seiten::versioned)).merge(gast::routes(spiele.clone())).route("/", get(|| async { Redirect::temporary("/mit") }))
 }
 
 #[tokio::main]
