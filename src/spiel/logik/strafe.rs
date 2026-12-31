@@ -1,5 +1,7 @@
 //! Strafen: wählen, urteilen, weitergeben, erledigen.
 
+use std::collections::HashMap;
+
 use bauhaus_kit::{AppError, AppResult};
 
 use super::{shuffle, Choice, Game, Penalty, Phase, COURAGE};
@@ -101,6 +103,18 @@ impl Game {
         self.passed_by = Some(id);
         self.step += 1;
         Ok(())
+    }
+
+    /// Tauscht mitgelieferte kleine Aufgaben gegen neue, auch mitten im Spiel. Wie oft jede dran war, bleibt. Sagt, ob sich etwas geändert hat.
+    pub fn relax(&mut self, new: &HashMap<String, String>) -> bool {
+        let mut changed = false;
+        for d in self.dares.iter_mut().filter(|d| d.kind == Penalty::Ersatz) {
+            if let Some(text) = new.get(&d.text) {
+                d.text = text.clone();
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Zuerst das Selbstgeschriebene, dann der Vorrat, dann von vorn. Nie das Eigene, außer es gibt sonst nichts.

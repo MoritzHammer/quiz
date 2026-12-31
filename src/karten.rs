@@ -1,6 +1,6 @@
 //! Karten: Kategorien und Strafen, die der Spielleiter vorbereitet. Jeder Nutzer hat seine eigenen.
 
-use std::collections::HashSet;
+use std::{collections::{HashMap, HashSet}, sync::LazyLock};
 
 use axum::{
     extract::{Path, State},
@@ -107,6 +107,21 @@ async fn all(kit: &Kit, user: &CurrentUser) -> AppResult<Vec<Card>> {
         tx.commit().await?;
     }
     Ok(sqlx::query_as("SELECT id, kind, title, hint, question, chosen FROM cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY id").bind(user.id).fetch_all(&kit.db).await?)
+}
+
+/// Die kleinen Aufgaben vor 0.2.3 waren viel anstrengender als ein Schluck. Alter Text und was seitdem dort steht, selbst geschriebene fehlen hier.
+pub fn relaxed() -> &'static HashMap<String, String> {
+    static MAP: LazyLock<HashMap<String, String>> = LazyLock::new(|| serde_json::from_str(include_str!("texte/entspannt.json")).unwrap_or_default());
+    &MAP
+}
+
+/// Tauscht die alten Aufgaben auch in schon angelegten Karten. Ohne Migration, damit der Weg zurück zur vorigen Version offen bleibt.
+pub async fn relax(db: &SqlitePool) -> anyhow::Result<()> {
+    sqlx::query("UPDATE cards SET title = (SELECT value FROM json_each(?1) WHERE key = cards.title) WHERE kind = 'ersatz' AND title IN (SELECT key FROM json_each(?1))")
+        .bind(serde_json::to_string(relaxed())?)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Kategorien, welche davon ausgewählt sind, und der Vorrat an Strafen für ein neues Spiel. Ohne eigene kleine Aufgaben gelten die aus dem Startsatz.

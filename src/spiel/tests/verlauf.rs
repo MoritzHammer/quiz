@@ -247,3 +247,16 @@ async fn admin_handy_kann_alles_im_spiel_und_nur_es() {
     let (_, kept) = call(&app, "alice", "GET", "/api/archiv", None).await;
     assert!(kept.to_string().contains("Neu"), "{kept}");
 }
+
+/// Wer schon Karten hat, bekommt die entspannten Aufgaben auch dort. Eigene bleiben, wie sie sind.
+#[tokio::test]
+async fn kleine_aufgaben_werden_beim_start_entspannter() {
+    let (kit, app, _, _) = crate::build(config("entspannt")).await.unwrap();
+    call(&app, "alice", "GET", "/api/karten", None).await;
+    sqlx::query("UPDATE cards SET title = 'Mach zehn Kniebeugen.' WHERE title = 'Streck dich einmal kurz.'").execute(&kit.db).await.unwrap();
+    sqlx::query("UPDATE cards SET title = 'Meine eigene Aufgabe' WHERE title = 'Zwinker jemandem zu.'").execute(&kit.db).await.unwrap();
+    Spiele::load(kit.clone()).await.unwrap();
+    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM cards WHERE kind = 'ersatz'").fetch_all(&kit.db).await.unwrap();
+    assert_eq!(titles.len(), 20);
+    assert!(titles.iter().any(|t| t == "Meine eigene Aufgabe") && !titles.iter().any(|t| crate::karten::relaxed().contains_key(t)));
+}

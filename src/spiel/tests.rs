@@ -280,13 +280,18 @@ async fn alte_spielstaende_bleiben_vollstaendig() {
         call(&app, "alice", "GET", "/api/me", None).await;
         sqlx::query("INSERT INTO games (code, user_id, state, updated_at) SELECT json_extract(?1, '$.code'), id, ?1, ?2 FROM users").bind(state).bind(now()).execute(&kit.db).await.unwrap();
         let spiele = Spiele::load(kit.clone()).await.unwrap();
-        let old: Value = serde_json::from_str(state).unwrap();
+        // Nur die mitgelieferten kleinen Aufgaben sind seit 0.2.3 entspannter.
+        let mut old: Value = serde_json::from_str(state).unwrap();
+        for d in old["dares"].as_array_mut().unwrap() {
+            if let Some(new) = crate::karten::relaxed().get(d["text"].as_str().unwrap()) { d["text"] = json!(new); }
+        }
         let code = old["code"].as_str().unwrap();
         // Einmal ändern und speichern, wie es nach dem Update passiert.
         spiele.change(code, |_| Ok(())).unwrap();
         spiele.tick(0).await.unwrap();
         let (saved,): (String,) = sqlx::query_as("SELECT state FROM games").fetch_one(&kit.db).await.unwrap();
         assert_eq!(missing(&old, &serde_json::from_str(&saved).unwrap(), name), Vec::<String>::new());
+        assert!(!saved.contains("Mach zehn Kniebeugen.") && saved.contains("Streck dich einmal kurz."), "{name}");
         assert!(saved.contains("Anna fragt mit Foto") && saved.contains("Ben lässt abstimmen") && saved.contains("Cem Pflicht"), "{name}");
         assert_eq!(spiele.pictures().len(), 1, "das Foto bleibt in Gebrauch");
         assert_eq!(spiele.read(code, |g| Some(g.name.clone())).as_deref(), Some("Silvesterquiz"), "der alte Name bleibt");
@@ -444,7 +449,7 @@ async fn ein_quiz_auf_englisch() {
     let code = body["code"].as_str().unwrap();
     assert_eq!(raw(&app, "", "GET", &format!("/mit/api/regeln?code={code}"), None).await.1["lang"], json!("en"));
     let state = spiele.read(code, |g| Some(serde_json::to_string(g).unwrap())).unwrap();
-    assert!(state.contains("Family Quiz") && state.contains("Family holidays") && state.contains("Do ten squats.") && state.contains("Talk like a robot"));
+    assert!(state.contains("Family Quiz") && state.contains("Family holidays") && state.contains("Have a quick stretch.") && state.contains("Talk like a robot"));
     assert!(!["ä", "ö", "ü", "ß", " und ", " der "].iter().any(|de| state.contains(de)), "{state}");
     // Eine andere Auswahl ändert nichts an den deutschen Karten.
     assert_eq!(call(&app, "alice", "PUT", "/api/spiel/kategorien", Some(json!({ "categories": ["Red flags"] }))).await.0, 204);

@@ -138,10 +138,11 @@ async fn remove(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<
 async fn bring_back(State(spiele): State<Spiele>, user: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     let row: Option<(String, i64)> = sqlx::query_as("SELECT state, created_at FROM archive WHERE id = ? AND user_id = ?").bind(id).bind(user.id).fetch_optional(&spiele.kit.db).await?;
     let (state, at) = row.ok_or(AppError::NotFound)?;
-    let game: Game = serde_json::from_str(&state).map_err(|err| {
+    let mut game: Game = serde_json::from_str(&state).map_err(|err| {
         tracing::error!(%err, id, "archived game is not readable");
         AppError::Conflict("Diese Version kann die Sicherung nicht lesen. Sie bleibt gespeichert.".into())
     })?;
+    game.relax(crate::karten::relaxed());
     if let Some(running) = spiele.game(&game.code).filter(|g| g.user_id == user.id) {
         save(&spiele.kit.db, &Snap::auto(&running, "Vor dem Zurückholen"), now()).await?;
     }

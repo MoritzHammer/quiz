@@ -95,12 +95,14 @@ impl Spiele {
     pub async fn load(kit: Kit) -> anyhow::Result<Self> {
         let rows: Vec<(String, i64)> = sqlx::query_as("SELECT state, updated_at FROM games").fetch_all(&kit.db).await?;
         let images = Images::new(&kit.config, "bilder")?;
+        karten::relax(&kit.db).await?;
         let mut games = HashMap::new();
         for (state, touched) in rows {
             // Lieber gar nicht starten als ohne das Spiel: Sonst löscht die Nacht seine Fotos, und ein neues Spiel überschreibt es.
             let mut game: Game = serde_json::from_str(&state).context("Diese Version kann ein gespeichertes Spiel nicht lesen. Es ist noch da: Nimm wieder die vorige Version.")?;
             // Kam die Schlagzeile erst mit einem Update dazu, bekommen sie auch alle, die schon fertig geschrieben haben.
             let dirty = game.hand_out_headlines(karten::headlines(&kit.db, game.user_id, &game.occasion, game.lang).await?);
+            let dirty = game.relax(karten::relaxed()) || dirty;
             games.insert(game.code.clone(), Entry::new(game, dirty, touched, 0));
         }
         Ok(Self { kit, images, games: Arc::new(Mutex::new(games)), stop: Arc::new(watch::Sender::new(false)) })
